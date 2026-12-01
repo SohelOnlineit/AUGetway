@@ -111,9 +111,14 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
         setUser({ name: row.name, email: row.email, role: row.role, twoFactor: row.twoFactor });
         setReady(true);
       })
-      .catch(() => {
-        clearToken();
-        router.replace("/au");
+      .catch((reason: unknown) => {
+        // A 10-year sign-in is dropped only when the server rejects the token. A timeout or a 500 keeps it.
+        if (!readToken() || (reason instanceof Error && reason.message === "Sign in required")) {
+          clearToken();
+          router.replace("/au");
+          return;
+        }
+        setReady(true);
       });
     function onAccount(event: Event) {
       const detail = (event as CustomEvent<{ name?: string; email?: string; twoFactor?: boolean }>).detail;

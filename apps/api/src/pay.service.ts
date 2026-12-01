@@ -584,7 +584,7 @@ export class PayService implements OnModuleInit {
       throw new UnauthorizedException("That code is wrong or was already used. Wait for the next code and try again.");
     }
     clearLoginFailure(normalized, address);
-    // Both the website and the phone keep a sign-in for 5 years. The phone mark is only for the app,
+    // Both the website and the phone keep a sign-in for 10 years. The phone mark is only for the app,
     // including a staff account that runs that phone. A website sign-in never gets it.
     return this.session(user, client === "handset" ? "handset" : "desk");
   }
@@ -592,7 +592,7 @@ export class PayService implements OnModuleInit {
   async me(userId: string) {
     const user = await this.prisma.deskUser.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException("Sign in required");
-    // A sign-in that is still valid is replaced with a fresh 5-year website token, so an older 7-day
+    // A sign-in that is still valid is replaced with a fresh 10-year website token, so an older
     // sign-in does not end while the person is still using the desk. This is never a phone token.
     const signed = this.session(user, "desk");
     return {
@@ -2811,7 +2811,7 @@ export class PayService implements OnModuleInit {
       stamp: sessionStamp(user.passwordHash),
       // The website token must not be able to call the phone routes. See tokenDevice.
       device,
-    }, { expiresIn: "5y" });
+    }, { expiresIn: "10y" });
     return {
       accessToken,
       user: { id: user.id, email: user.email, name: user.name, role: user.deskId ? "admin" : "owner" },

@@ -38,8 +38,8 @@ function jwtSecret() {
     JwtModule.register({
       global: true,
       secret: jwtSecret(),
-      // Sign-in lasts 5 years. PayService.login still marks the phone separately from the website.
-      signOptions: { expiresIn: "5y", algorithm: "HS256" },
+      // Sign-in lasts 10 years. PayService.login still marks the phone separately from the website.
+      signOptions: { expiresIn: "10y", algorithm: "HS256" },
       verifyOptions: { algorithms: ["HS256"] },
     }),
   ],

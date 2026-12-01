@@ -22,8 +22,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiBase()}${path}`, { ...init, headers, cache: "no-store" });
   const data = (await response.json().catch(() => ({}))) as { message?: string | string[] };
   if (!response.ok) {
-    // A desk sign-in lasts 5 years. When the server no longer accepts the saved token, drop it and go to the sign-in page
-    // instead of leaving every screen showing "Sign in required".
+    // A desk sign-in lasts 10 years. When the server no longer accepts the saved token, drop it and go to the sign-in page
+    // instead of leaving every screen showing "Sign in required". A slow or failed connection is not a sign-out.
     if (response.status === 401 && token && typeof window !== "undefined" && !path.startsWith("/auth/login")) {
       clearToken();
       if (!window.location.pathname.startsWith("/au")) window.location.assign("/au");

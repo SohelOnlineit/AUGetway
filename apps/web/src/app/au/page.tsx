@@ -46,7 +46,10 @@ export default function DeskGatePage() {
         if (row.accessToken) saveToken(row.accessToken);
         router.replace("/admin");
       })
-      .catch(() => clearToken());
+      .catch((reason: unknown) => {
+        // The saved sign-in stays. Only a rejected token is dropped. A short network problem is not a sign-out.
+        if (readToken() && reason instanceof Error && reason.message === "Sign in required") clearToken();
+      });
   }, [router]);
   useEffect(() => {
     applySiteChrome(site, { layout: true });
