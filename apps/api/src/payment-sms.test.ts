@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, trxRefOk, walletService } from "./payment-sms.ts";
+import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, trxRefOk, walletService } from "./payment-sms.ts";
 
 test("a wallet sender can verify a payment", () => {
   assert.equal(isPaymentSender("bKash"), true);
@@ -77,6 +77,20 @@ test("a unique-amount message keeps its own transaction id and wallet", () => {
   assert.equal(walletService("Rocket"), "rocket");
   assert.equal(walletService("Upay Merchant"), "upay");
   assert.equal(walletService("City Bank"), "");
+});
+
+test("each payment method can be verified on its own", () => {
+  const bkash = "cmw89s80p0000rcvc5om7a8vc";
+  const nagad = "cmw89s80p0001rcvc5om7a8vd";
+  assert.equal(methodSmsOn(bkash, {}), true);
+  assert.equal(methodSmsOn(nagad, { verifySms: "0" }), false);
+  assert.equal(methodSmsOn(bkash, { verifySms: "0", [`vm_${bkash}`]: "1" }), true);
+  assert.equal(methodSmsOn(nagad, { verifySms: "0", [`vm_${bkash}`]: "1" }), false);
+  assert.equal(methodSmsOn(bkash, { [`vm_${bkash}`]: "0" }), false);
+  assert.equal(methodSmsOn(nagad, { [`vm_${bkash}`]: "0" }), true);
+  assert.equal(methodVerifyKey(`vm_${bkash}`), true);
+  assert.equal(methodVerifyKey("verifySms"), false);
+  assert.equal(methodVerifyKey("vm_short"), false);
 });
 
 test("an otp or verification code is not a payment", () => {

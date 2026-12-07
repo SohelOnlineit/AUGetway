@@ -160,6 +160,23 @@ export function isDebitMessage(body: string) {
   return WEAK_DEBIT.some((hint) => lower.includes(hint));
 }
 
+/** A saved per-method switch. The id is the payment method's own id. */
+export function methodVerifyKey(key: string) {
+  return /^vm_[a-z0-9]{8,40}$/.test(key);
+}
+
+/**
+ * Mobile-app SMS for one payment method.
+ * A method with its own switch uses that. The others follow the old all-methods switch, which stays on until it is "0".
+ */
+export function methodSmsOn(methodId: string | null | undefined, prefs: Record<string, string | undefined>) {
+  if (methodId) {
+    const own = prefs[`vm_${methodId}`];
+    if (own === "0" || own === "1") return own === "1";
+  }
+  return prefs.verifySms !== "0";
+}
+
 export function walletService(label: string): "bkash" | "nagad" | "rocket" | "upay" | "" {
   const brand = walletBrand(label);
   if (brand === "bkash" || brand === "nagad" || brand === "rocket" || brand === "upay") return brand;

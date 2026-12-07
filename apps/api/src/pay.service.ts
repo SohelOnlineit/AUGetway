@@ -16,7 +16,7 @@ import { SiteDomainService } from "./site-domain.service";
 import { TwoFactorService } from "./two-factor.service";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
-import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
+import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
 import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
 import { browserHttpUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
@@ -470,7 +470,12 @@ function cleanPrefs(value: unknown) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const prefs: Record<string, string> = {};
   for (const [key, raw] of Object.entries(source)) {
-    if (!PREF_KEYS.has(key) || typeof raw !== "string") continue;
+    if (typeof raw !== "string") continue;
+    if (methodVerifyKey(key)) {
+      if (raw === "0" || raw === "1") prefs[key] = raw;
+      continue;
+    }
+    if (!PREF_KEYS.has(key)) continue;
     const text = raw.trim();
     // A sealed secret is longer than the plain limit below. It must pass through whole or it would be cut and lost.
     if (SECRET_PREFS.has(key) && SecretBox.isSealed(text) && text.length <= 8000) {
@@ -2287,7 +2292,7 @@ export class PayService implements OnModuleInit {
       reference: string;
       shopOrder: string;
       billId: string | null;
-      method: { label: string; verifyBy: string; askPayerNumber?: boolean; checkBalance?: boolean; underTolerance: unknown; overTolerance: unknown; holdAbove: unknown; holdUnmatched: boolean } | null;
+      method: { id?: string; label: string; verifyBy: string; askPayerNumber?: boolean; checkBalance?: boolean; underTolerance: unknown; overTolerance: unknown; holdAbove: unknown; holdUnmatched: boolean } | null;
     },
     providerRef: string,
     payerAccount: string,
@@ -2295,12 +2300,12 @@ export class PayService implements OnModuleInit {
     await this.reserveReference(row.ownerId, row.id, providerRef);
     const verifyBy = "transaction_id";
     const service = walletService(row.method?.label ?? "");
-    const sources = await this.verifySources(row.ownerId);
+    const prefs = await this.verifyPrefs(row.ownerId);
     const notices = (await this.prisma.inboxNotice.findMany({
       where: { handset: { ownerId: row.ownerId }, checkoutId: null },
       orderBy: { createdAt: "desc" },
       take: 40,
-    })).filter((notice) => this.sourceDecides(notice.source, sources));
+    })).filter((notice) => this.noticeVerifies(notice.source, row.method?.id, prefs));
     const under = Number(row.method?.underTolerance ?? 0);
     const over = Number(row.method?.overTolerance ?? 0);
     const expected = Number(row.payable);
@@ -2331,7 +2336,7 @@ export class PayService implements OnModuleInit {
     );
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
-      if (service === "bkash" && sources.portal) await this.notePortalWant(row.ownerId, providerRef);
+      if (service === "bkash" && prefs.verifyPortal !== "0") await this.notePortalWant(row.ownerId, providerRef);
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
         data: { proofTries: { increment: 1 } },
@@ -3193,29 +3198,31 @@ export class PayService implements OnModuleInit {
     return { ok: true as const, status: "pending" as const, balanceCents: input.balanceCents };
   }
 
-  private async verifySources(ownerId: string) {
+  private async verifyPrefs(ownerId: string) {
     const row = await this.prisma.brandSetting.findUnique({ where: { ownerId }, select: { prefs: true } });
-    const prefs = cleanPrefs(row?.prefs);
-    return { sms: prefs.verifySms !== "0", portal: prefs.verifyPortal !== "0" };
+    return cleanPrefs(row?.prefs);
   }
 
-  /** A missing switch stays on, so the desk keeps verifying until an admin turns one source off. */
-  private sourceDecides(source: string | null | undefined, flags: { sms: boolean; portal: boolean }) {
-    return source === "bkash_portal" ? flags.portal : flags.sms;
+  /** Portal is one switch. Mobile SMS is one switch per payment method. */
+  private noticeVerifies(source: string | null | undefined, methodId: string | null | undefined, prefs: Record<string, string>) {
+    if (source === "bkash_portal") return prefs.verifyPortal !== "0";
+    return methodSmsOn(methodId, prefs);
   }
 
   private async matchOwner(ownerId: string, body: string, noticeId?: string, sender = "", source = "sms") {
-    if (!(await this.sourceDecides(source, await this.verifySources(ownerId)))) return null;
+    const prefs = await this.verifyPrefs(ownerId);
+    if (source === "bkash_portal" && prefs.verifyPortal === "0") return null;
     if (!isPaymentSender(sender) || isOtpMessage(body) || looksLikeDebit(body) || !isCreditMessage(body)) return null;
     const paidAmount = parsePaidAmount(body);
     const smsRef = readTrxId(body);
     const open = { status: { in: ["waiting", "pending"] }, expiresAt: { gt: new Date() } };
-    const waiting = await this.prisma.checkout.findMany({
+    const found = await this.prisma.checkout.findMany({
       where: smsRef
         ? { ownerId, OR: [open, { status: "pending", providerRef: smsRef }] }
         : { ownerId, ...open },
       include: { method: true },
     });
+    const waiting = source === "bkash_portal" ? found : found.filter((row) => methodSmsOn(row.methodId, prefs));
     const claimed = new Set(
       (
         await this.prisma.checkout.findMany({

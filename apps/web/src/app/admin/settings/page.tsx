@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 
@@ -100,11 +100,10 @@ const cards: { id: string; title: string; description: string; icon: string; fie
   {
     id: "verify",
     title: "Verification",
-    description: "Choose the mobile app, the bKash portal, or both",
+    description: "Turn each payment on or off. The bKash portal is its own switch.",
     icon: "gear",
     fields: [
-      { key: "verifySms", label: "Verify with the mobile app SMS", kind: "check", fallback: "1", hint: "On: a payment SMS from the phone can approve an order. Off: those messages are kept but do not verify." },
-      { key: "verifyPortal", label: "Verify with the bKash portal", kind: "check", fallback: "1", hint: "On: a payment read by the bKash extension can approve an order. Off: portal payments do not verify." },
+      { key: "verifyPortal", label: "Verify bKash with the portal", kind: "check", fallback: "1", hint: "On: a bKash payment read by the extension can approve an order. This does not turn Nagad, Rocket, or the other methods off." },
     ],
   },
   {
@@ -152,8 +151,6 @@ const cards: { id: string; title: string; description: string; icon: string; fie
 
 const coreKeys = new Set(["brandName", "supportEmail", "currency", "checkoutNote"]);
 
-const options = cards.flatMap((card) => card.fields.map((field) => ({ ...field, group: card.title, icon: card.icon })));
-
 const shortcuts: { href: string; title: string; text: string; icon: string }[] = [
   { href: "/admin/security", title: "Security", text: "Turnstile, sign-in, and monitoring.", icon: "shield" },
   { href: "/admin/backups", title: "Backup", text: "Save the database on this server.", icon: "archive" },
@@ -197,11 +194,30 @@ export default function SettingsPage() {
   const [ipDraft, setIpDraft] = useState("");
   const [ipError, setIpError] = useState("");
   const [ipBusy, setIpBusy] = useState(false);
+  const [methods, setMethods] = useState<{ id: string; label: string }[]>([]);
+
+  const options = useMemo(() => {
+    const smsFallback = settings?.prefs.verifySms === "0" ? "0" : "1";
+    const methodFields: Field[] = methods.map((method) => ({
+      key: `vm_${method.id}`,
+      label: `Verify ${method.label} with the mobile app`,
+      kind: "check",
+      fallback: smsFallback,
+      hint: "On: an SMS for this payment can approve an order. Off: those messages are kept, but this payment is not verified. The other payments stay as they are.",
+    }));
+    return cards.flatMap((card) => {
+      const fields = card.id === "verify" ? [...methodFields, ...card.fields] : card.fields;
+      return fields.map((field) => ({ ...field, group: card.title, icon: card.icon }));
+    });
+  }, [methods, settings]);
 
   useEffect(() => {
     api<Settings>("/desk/settings")
       .then(setSettings)
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load"));
+    api<{ id: string; label: string }[]>("/desk/methods")
+      .then((rows) => setMethods(rows.map((row) => ({ id: row.id, label: row.label }))))
+      .catch(() => undefined);
     api<{ allow: string[]; visitor: string }>("/desk/portal/bkash")
       .then((row) => {
         setAllow(row.allow ?? []);
