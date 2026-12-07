@@ -196,6 +196,8 @@ model MerchantKey {
   keyType    String    @default("checkout")
   abilities  Json      @default("[\"payment:checkout\", \"payment:verify\"]")
   webhookUrl String    @default("")
+  /// The portal extension secret, sealed. Empty for checkout and SMS keys. Never sent back to the browser.
+  sealedSecret String  @default("") @db.Text
   expiresAt  DateTime?
   active     Boolean   @default(true)
   createdAt  DateTime  @default(now())
@@ -214,6 +216,28 @@ model Handset {
   createdAt  DateTime      @default(now())
   notices    InboxNotice[]
   outbound   OutboundSms[]
+}
+
+/// A portal signature nonce. Stops a captured update from being sent again. Rows expire after a few minutes.
+model PortalNonce {
+  id        String   @id @default(cuid())
+  keyId     String
+  nonce     String
+  expiresAt DateTime
+
+  @@unique([keyId, nonce])
+  @@index([expiresAt])
+}
+
+/// A transaction id a customer just submitted. The portal extension reloads only while one of these is still unseen.
+model PortalWant {
+  id        String   @id @default(cuid())
+  ownerId   String
+  trxId     String
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, trxId])
+  @@index([createdAt])
 }
 
 model Customer {
@@ -245,6 +269,8 @@ model InboxNotice {
   sender      String    @default("")
   body        String
   receivedKey String?
+  /// sms = phone message. bkash_portal = a payment read from the merchant's own bKash portal tab.
+  source      String    @default("sms")
   checkoutId  String?
   checkout    Checkout? @relation(fields: [checkoutId], references: [id])
   createdAt   DateTime  @default(now())

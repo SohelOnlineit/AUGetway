@@ -25,6 +25,7 @@ const smsGateway = [
   ["Android Gateway Nodes", "/admin/sms-gateway", "phone"],
   ["Send SMS", "/admin/sms-gateway/send", "send"],
   ["Sms Logs", "/admin/sms-logs", "chat"],
+  ["bKash Portal", "/admin/bkash-portal", "card"],
   ["Security Monitoring", "/admin/security", "shield"],
 ] as const;
 
@@ -346,7 +347,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
           </span>
         </button>
         {openSms
-          ? smsGateway.filter(([, href]) => user?.role === "owner" || href !== "/admin/sms-gateway/send").map(([label, href, icon]) => (
+          ? smsGateway.filter(([, href]) => user?.role === "owner" || (href !== "/admin/sms-gateway/send" && href !== "/admin/bkash-portal")).map(([label, href, icon]) => (
               <Link key={href} href={href} onClick={() => setNavOpen(false)} className={isActive(pathname, href) ? `nav-sub nav-tone nav-tone--${icon} active` : `nav-sub nav-tone nav-tone--${icon}`}>
                 <span className="nav-icon"><Icon name={icon} /></span>
                 <span className="nav-label">{label}</span>

@@ -17,6 +17,7 @@ import { TwoFactorService } from "./two-factor.service";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
+import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
 import { browserHttpUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
@@ -428,6 +429,7 @@ const PREF_KEYS = new Set([
   "faqContent",
   "smsHandsetId",
   "balanceCheck",
+  "portalAllow",
   "metaTitle",
   "metaDescription",
   "metaKeywords",
@@ -477,7 +479,7 @@ function cleanPrefs(value: unknown) {
       if (!text || (text.startsWith("data:image/") && text.length <= 1_200_000)) prefs[key] = text;
       continue;
     }
-    const limit = key === "faqContent" || key === "metaCapiToken" ? 4000 : 500;
+    const limit = key === "faqContent" || key === "metaCapiToken" || key === "portalAllow" ? 4000 : 500;
     prefs[key] = text.slice(0, limit);
   }
   return prefs;
@@ -2323,6 +2325,7 @@ export class PayService implements OnModuleInit {
     );
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
+      if (service === "bkash") await this.notePortalWant(row.ownerId, providerRef);
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
         data: { proofTries: { increment: 1 } },
@@ -2536,6 +2539,247 @@ export class PayService implements OnModuleInit {
     const handset = await this.prisma.handset.findUnique({ where: { uid } });
     if (!handset || handset.ownerId !== userId) throw new NotFoundException("Register this handset first");
     return handset;
+  }
+
+  private portalUid(ownerId: string) {
+    return `bkash-portal:${ownerId}`;
+  }
+
+  private async portalHandset(ownerId: string) {
+    const uid = this.portalUid(ownerId);
+    const existing = await this.prisma.handset.findUnique({ where: { uid } });
+    if (existing) {
+      if (existing.ownerId !== ownerId) throw new ForbiddenException("This portal link belongs to another desk");
+      return this.prisma.handset.update({
+        where: { id: existing.id },
+        data: { lastSeenAt: new Date(), label: "bKash merchant portal" },
+      });
+    }
+    try {
+      return await this.prisma.handset.create({
+        data: { ownerId, uid, label: "bKash merchant portal", lastSeenAt: new Date() },
+      });
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
+      const raced = await this.prisma.handset.findUnique({ where: { uid } });
+      if (!raced || raced.ownerId !== ownerId) throw new ForbiddenException("This portal link belongs to another desk");
+      return this.prisma.handset.update({
+        where: { id: raced.id },
+        data: { lastSeenAt: new Date(), label: "bKash merchant portal" },
+      });
+    }
+  }
+
+  async portalStatus(ownerId: string, visitor = "") {
+    const key = await this.prisma.merchantKey.findFirst({
+      where: { ownerId, keyType: "portal", active: true },
+      orderBy: { createdAt: "desc" },
+      select: { prefix: true, createdAt: true },
+    });
+    const handset = await this.prisma.handset.findUnique({ where: { uid: this.portalUid(ownerId) } });
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const savedToday = handset
+      ? await this.prisma.inboxNotice.count({
+          where: { handsetId: handset.id, source: "bkash_portal", createdAt: { gte: since } },
+        })
+      : 0;
+    return {
+      prefix: key?.prefix ?? "",
+      active: Boolean(key),
+      createdAt: key?.createdAt.toISOString() ?? null,
+      lastSeenAt: handset?.lastSeenAt?.toISOString() ?? null,
+      savedToday,
+      allow: await this.portalAllowList(ownerId),
+      visitor: portalIp(visitor),
+    };
+  }
+
+  async savePortalAllow(ownerId: string, addresses: string[]) {
+    const allow: string[] = [];
+    for (const raw of addresses) {
+      const ip = portalIp(raw);
+      if (!ip) throw new BadRequestException("Enter a real IP address, such as 203.0.113.10");
+      if (!allow.includes(ip)) allow.push(ip);
+    }
+    if (allow.length > 20) throw new BadRequestException("You can allow up to 20 addresses");
+    await this.writePortalAllow(ownerId, allow);
+    return { allow };
+  }
+
+  private async portalAllowList(ownerId: string) {
+    const row = await this.prisma.brandSetting.findUnique({ where: { ownerId }, select: { prefs: true } });
+    const raw = cleanPrefs(row?.prefs).portalAllow ?? "";
+    const allow: string[] = [];
+    for (const part of raw.split(/[\s,]+/)) {
+      const ip = portalIp(part);
+      if (ip && !allow.includes(ip)) allow.push(ip);
+    }
+    return allow;
+  }
+
+  private async writePortalAllow(ownerId: string, allow: string[]) {
+    const current = await this.prisma.brandSetting.findUnique({ where: { ownerId } });
+    const prefs = cleanPrefs(current?.prefs);
+    if (allow.length) prefs.portalAllow = allow.join(",");
+    else delete prefs.portalAllow;
+    if (!current) {
+      await this.prisma.brandSetting.create({ data: { ownerId, brandName: "AU-Getway", prefs } });
+      return;
+    }
+    await this.prisma.brandSetting.update({ where: { ownerId }, data: { prefs } });
+  }
+
+  async issuePortalKey(ownerId: string) {
+    await this.prisma.merchantKey.updateMany({
+      where: { ownerId, keyType: "portal", active: true },
+      data: { active: false },
+    });
+    const token = randomBytes(32).toString("base64url");
+    const prefix = `bp_${randomBytes(3).toString("hex")}`;
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.merchantKey.create({
+        data: {
+          ownerId,
+          label: "bKash merchant portal",
+          prefix,
+          secretHash: hashKey(token),
+          keyType: "portal",
+          abilities: ["portal:sync"],
+          sealedSecret: "",
+          active: true,
+        },
+      });
+      const sealedSecret = secretBox().seal(token, `portal-key:${row.id}`);
+      await tx.merchantKey.update({ where: { id: row.id }, data: { sealedSecret } });
+      return row;
+    });
+    return { token: `bk1.${created.id}.${token}` };
+  }
+
+  private async notePortalWant(ownerId: string, trxId: string) {
+    const id = trxId.trim().toUpperCase();
+    if (!id) return;
+    await this.prisma.portalWant.upsert({
+      where: { ownerId_trxId: { ownerId, trxId: id } },
+      create: { ownerId, trxId: id },
+      update: { createdAt: new Date() },
+    });
+  }
+
+  private async authorizePortal(
+    proof: { keyId?: string; ts?: string; nonce?: string; signature?: string },
+    canonical: string,
+    address: string,
+  ) {
+    const keyId = (proof.keyId ?? "").trim().slice(0, 40);
+    const ts = (proof.ts ?? "").trim().slice(0, 16);
+    const nonce = (proof.nonce ?? "").trim().slice(0, 80);
+    const signature = (proof.signature ?? "").trim().slice(0, 80);
+    if (!/^[a-z0-9]{20,32}$/i.test(keyId) || !portalNonceOk(nonce)) {
+      throw new UnauthorizedException("Portal signature is not valid");
+    }
+    const key = await this.prisma.merchantKey.findFirst({
+      where: { id: keyId, active: true, keyType: "portal" },
+      select: { id: true, ownerId: true, abilities: true, sealedSecret: true },
+    });
+    const secret = key && SecretBox.isSealed(key.sealedSecret) ? secretBox().open(key.sealedSecret, `portal-key:${key.id}`) : "";
+    if (!key || !secret || !portalSignatureOk(secret, canonical, signature)) {
+      throw new UnauthorizedException("Portal signature is not valid");
+    }
+    this.requireAbility(key, "portal:sync");
+    if (!portalTimestampOk(ts)) throw new UnauthorizedException("The extension clock does not match the desk");
+    const seen = portalIp(address);
+    const allow = await this.portalAllowList(key.ownerId);
+    if (!portalIpAllowed(seen, allow)) {
+      throw new ForbiddenException(
+        seen
+          ? `This network is not allowed to send portal payments (${seen}). Add it on bKash Portal.`
+          : "This network is not allowed to send portal payments. Add it on bKash Portal.",
+      );
+    }
+    const expiresAt = new Date(Date.now() + 3 * 60 * 1000);
+    await this.prisma.portalNonce.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    try {
+      await this.prisma.portalNonce.create({ data: { keyId: key.id, nonce, expiresAt } });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
+        throw new UnauthorizedException("Portal signature is not valid");
+      }
+      throw error;
+    }
+    return key;
+  }
+
+  async portalWants(
+    proof: { keyId?: string; ts?: string; nonce?: string; signature?: string },
+    address = "",
+  ) {
+    const ts = (proof.ts ?? "").trim().slice(0, 16);
+    const nonce = (proof.nonce ?? "").trim().slice(0, 80);
+    const key = await this.authorizePortal(proof, portalWantsCanonical(ts, nonce), address);
+    await this.portalHandset(key.ownerId);
+    const since = new Date(Date.now() - 20 * 60 * 1000);
+    await this.prisma.portalWant.deleteMany({ where: { ownerId: key.ownerId, createdAt: { lt: since } } });
+    const rows = await this.prisma.portalWant.findMany({
+      where: { ownerId: key.ownerId, createdAt: { gte: since } },
+      select: { trxId: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+      take: 20,
+    });
+    const found = rows.length
+      ? await this.prisma.inboxNotice.findMany({
+          where: { receivedKey: { in: rows.map((row) => row.trxId) }, handset: { ownerId: key.ownerId } },
+          select: { receivedKey: true },
+        })
+      : [];
+    const seen = new Set(found.map((row) => row.receivedKey));
+    return {
+      wants: rows
+        .filter((row) => !seen.has(row.trxId))
+        .map((row) => ({ trxId: row.trxId, at: row.createdAt.toISOString() })),
+    };
+  }
+
+  async ingestBkashPortal(
+    proof: { keyId?: string; ts?: string; nonce?: string; signature?: string },
+    input: { payments: { trxId: string; amount: string; counterparty?: string; at?: string; type?: string; status?: string }[] },
+    address = "",
+  ) {
+    const ts = (proof.ts ?? "").trim().slice(0, 16);
+    const nonce = (proof.nonce ?? "").trim().slice(0, 80);
+    const wire = portalWirePayments(input.payments);
+    const key = await this.authorizePortal(proof, portalCanonical(ts, nonce, wire), address);
+    const handset = await this.portalHandset(key.ownerId);
+    let saved = 0;
+    let duplicate = 0;
+    let matched = 0;
+    let skipped = 0;
+    for (const raw of wire) {
+      const payment = acceptPortalPayment(raw, normalizeTrxRef);
+      if (!payment) {
+        skipped += 1;
+        continue;
+      }
+      const body = portalNoticeBody(payment);
+      try {
+        const row = await this.prisma.inboxNotice.create({
+          data: {
+            handsetId: handset.id,
+            body,
+            sender: "bKash",
+            receivedKey: payment.trxId,
+            source: "bkash_portal",
+          },
+        });
+        saved += 1;
+        const hit = await this.matchOwner(key.ownerId, body, row.id, "bKash");
+        if (hit) matched += 1;
+      } catch (error) {
+        if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
+        duplicate += 1;
+      }
+    }
+    return { ok: true as const, saved, duplicate, matched, skipped };
   }
 
   async notice(userId: string, input: { uid: string; body: string; sender?: string; receivedKey?: string }) {

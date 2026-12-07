@@ -27,6 +27,8 @@ import {
   OfficialGatewayDto,
   NoticeBatchDto,
   NoticeDto,
+  PortalAllowDto,
+  PortalBatchDto,
   ProofDto,
   PulseDto,
   PublicSmsDto,
@@ -462,6 +464,52 @@ export class PayController {
   pulse(@Req() request: DeskRequest, @Body() body: PulseDto) {
     requireHandset(request);
     return this.pay.pulse(request.desk.sub, body);
+  }
+
+  @Get("desk/portal/bkash")
+  @UseGuards(DeskGuard)
+  portalStatus(@Req() request: DeskRequest) {
+    requireMainAdmin(request, "the bKash portal link");
+    return this.pay.portalStatus(request.desk.sub, request.ip || request.socket?.remoteAddress || "");
+  }
+
+  @Post("desk/portal/bkash/allow")
+  @UseGuards(DeskGuard)
+  savePortalAllow(@Req() request: DeskRequest, @Body() body: PortalAllowDto) {
+    requireMainAdmin(request, "the bKash portal link");
+    return this.pay.savePortalAllow(request.desk.sub, body.addresses);
+  }
+
+  @Post("desk/portal/bkash/key")
+  @UseGuards(DeskGuard)
+  issuePortalKey(@Req() request: DeskRequest) {
+    requireMainAdmin(request, "the bKash portal link");
+    return this.pay.issuePortalKey(request.desk.sub);
+  }
+
+  @Get("portal/bkash/wants")
+  @RateLimit("portal-bkash-wants", 30, 60)
+  portalWants(
+    @Headers("x-portal-id") keyId: string | undefined,
+    @Headers("x-portal-ts") ts: string | undefined,
+    @Headers("x-portal-nonce") nonce: string | undefined,
+    @Headers("x-portal-sign") signature: string | undefined,
+    @Req() request: Request,
+  ) {
+    return this.pay.portalWants({ keyId, ts, nonce, signature }, request.ip || request.socket?.remoteAddress || "");
+  }
+
+  @Post("portal/bkash")
+  @RateLimit("portal-bkash", 30, 60)
+  ingestBkash(
+    @Headers("x-portal-id") keyId: string | undefined,
+    @Headers("x-portal-ts") ts: string | undefined,
+    @Headers("x-portal-nonce") nonce: string | undefined,
+    @Headers("x-portal-sign") signature: string | undefined,
+    @Body() body: PortalBatchDto,
+    @Req() request: Request,
+  ) {
+    return this.pay.ingestBkashPortal({ keyId, ts, nonce, signature }, body, request.ip || request.socket?.remoteAddress || "");
   }
 
   @Post("handset/notice")
