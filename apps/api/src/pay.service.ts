@@ -686,7 +686,7 @@ export class PayService implements OnModuleInit {
   }
 
   async summary(ownerId: string) {
-    const [open, waiting, paid, methods, handsets, customers, bills, links, keys, online, paidTotal, recent] = await Promise.all([
+    const [open, waiting, paid, methods, handsets, customers, bills, links, keys, online, paidTotal, recent, portal] = await Promise.all([
       this.prisma.checkout.count({ where: { ownerId, status: "open" } }),
       this.prisma.checkout.count({ where: { ownerId, status: { in: ["waiting", "pending"] } } }),
       this.prisma.checkout.count({ where: { ownerId, status: "paid" } }),
@@ -707,6 +707,7 @@ export class PayService implements OnModuleInit {
         take: 6,
         select: { publicId: true, reference: true, shopOrder: true, payable: true, status: true, method: { select: { label: true } } },
       }),
+      this.prisma.handset.findUnique({ where: { uid: this.portalUid(ownerId) }, select: { lastSeenAt: true } }),
     ]);
     const volume = Number(paidTotal._sum.payable ?? 0);
     return {
@@ -722,6 +723,8 @@ export class PayService implements OnModuleInit {
       online,
       volume: volume.toFixed(2),
       currency: "BDT",
+      portalOnline: Boolean(portal?.lastSeenAt && Date.now() - portal.lastSeenAt.getTime() < 90_000),
+      portalSeen: portal?.lastSeenAt?.toISOString() ?? null,
       recent: recent.map((row) => ({
         publicId: row.publicId,
         reference: row.reference,
