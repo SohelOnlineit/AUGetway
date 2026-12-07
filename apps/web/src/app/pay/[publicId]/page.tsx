@@ -113,6 +113,8 @@ export default function PayPage() {
   const [error, setError] = useState("");
   const [trxWarn, setTrxWarn] = useState(false);
   const [pending, setPending] = useState(false);
+  const [watchUntil, setWatchUntil] = useState(0);
+  const missText = useRef("");
   const [now, setNow] = useState(0);
   const [lang, setLang] = useState<Lang>("bn");
   const langChosen = useRef(false);
@@ -165,9 +167,26 @@ export default function PayPage() {
     if (!card || card.status === "paid" || card.status === "failed" || card.status === "expired") return;
     const timer = window.setInterval(() => {
       load().catch(() => undefined);
-    }, 2000);
+    }, watchUntil ? 1000 : 2000);
     return () => window.clearInterval(timer);
-  }, [card?.status, params.publicId]);
+  }, [card?.status, params.publicId, watchUntil]);
+
+  useEffect(() => {
+    if (!watchUntil) return;
+    if (card?.status === "paid") {
+      setWatchUntil(0);
+      setError("");
+      return;
+    }
+    const left = watchUntil - Date.now();
+    if (left <= 0) {
+      setWatchUntil(0);
+      if (card?.status !== "pending" && missText.current) setError(missText.current);
+      return;
+    }
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(left, 250));
+    return () => window.clearTimeout(timer);
+  }, [watchUntil, card?.status, now]);
 
   async function flashCopy(key: string, value: string) {
     try {
@@ -205,8 +224,11 @@ export default function PayPage() {
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError("");
+    setTrxWarn(false);
+    missText.current = "";
+    setWatchUntil(Date.now() + 20_000);
     try {
-      setCard(await api<CheckoutCard>(`/public/pay/${params.publicId}/proof`, {
+      const next = await api<CheckoutCard>(`/public/pay/${params.publicId}/proof`, {
         method: "POST",
         body: JSON.stringify({
           providerRef: String(form.get("providerRef") ?? ""),
@@ -214,20 +236,27 @@ export default function PayPage() {
           receipt: await receiptDataUrl(form.get("receipt")),
           turnstileToken: captchaToken || undefined,
         }),
-      }));
+      });
+      setCard(next);
       setPicking(false);
+      if (next.status === "paid" || next.status === "pending") setWatchUntil(0);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not submit";
       const missed = /^TRX_MISS:(\d+)$/.exec(message);
-      if (message.includes("TRX_USED") || /already used/i.test(message)) setTrxWarn(true);
-      else if (missed) {
+      if (message.includes("TRX_USED") || /already used/i.test(message)) {
+        setWatchUntil(0);
+        setTrxWarn(true);
+      } else if (missed) {
         const left = Number(missed[1]);
-        setError(text(
+        missText.current = text(
           lang,
           `Transaction ID does not match the payment. ${left} ${left === 1 ? "try" : "tries"} left.`,
           `ট্রানজেকশন আইডি পেমেন্টের সাথে মেলেনি। আর ${left} বার চেষ্টা করা যাবে।`,
-        ));
-      } else setError(message);
+        );
+      } else {
+        setWatchUntil(0);
+        setError(message);
+      }
     } finally {
       setPending(false);
       // A Cloudflare token works once, so every try needs a fresh one.
@@ -453,7 +482,7 @@ export default function PayPage() {
               {card.providerRef ? <p className="ck-note">{text(lang, `Waiting for confirmation of ${card.providerRef}.`, `${card.providerRef} নিশ্চিত হওয়ার অপেক্ষায়।`)}</p> : null}
               <TurnstileField resetKey={captchaReset} onToken={setCaptchaToken} onRequired={setCaptchaRequired} />
               <div className="ck-pay-line">{expiryPill("pay")}{langButton(true)}</div>
-              <button className="ck-pay on" disabled={pending || (captchaRequired && !captchaToken)} type="submit">
+              <button className="ck-pay on" disabled={pending || watchUntil > Date.now() || (captchaRequired && !captchaToken)} type="submit">
                 {text(lang, "I have paid", "পেমেন্ট যাচাই করুন")}
               </button>
             </form>
@@ -521,6 +550,36 @@ export default function PayPage() {
           </footer>
         </section>
       </section>
+      {watchUntil > Date.now() ? (
+        <div className="ck-watch" role="dialog" aria-modal="true" aria-live="polite" aria-labelledby="ck-watch-title">
+          <style>{`
+            .ck-watch{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:rgba(2,10,14,.72);backdrop-filter:blur(8px)}
+            .ck-watch-card{width:min(420px,100%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:32px 24px 28px;border:1px solid rgba(226,19,110,.35);border-radius:22px;background:var(--card);color:var(--fg);text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:ck-watch-in .38s cubic-bezier(.2,.9,.2,1)}
+            .ck-watch-card h2{margin:0;font-size:22px;line-height:1.35}
+            .ck-watch-card p{margin:0;color:var(--muted);font-size:16px;line-height:1.6}
+            .ck-watch-ring{position:relative;width:148px;height:148px}
+            .ck-watch-ring svg{width:148px;height:148px;transform:rotate(-90deg)}
+            .ck-watch-ring circle{fill:none;stroke-width:8}
+            .ck-watch-ring .track{stroke:rgba(226,19,110,.18)}
+            .ck-watch-ring .arc{stroke:#e2136e;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;animation:ck-watch-drain 20s linear forwards}
+            .ck-watch-ring strong{position:absolute;inset:0;display:grid;place-items:center;font-size:42px;letter-spacing:-.04em}
+            .ck-watch-ring strong small{font-size:16px;margin-left:2px;color:var(--muted)}
+            @keyframes ck-watch-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
+            @keyframes ck-watch-drain{to{stroke-dashoffset:326.7}}
+          `}</style>
+          <div className="ck-watch-card" key={watchUntil}>
+            <div className="ck-watch-ring" aria-hidden="true">
+              <svg viewBox="0 0 120 120">
+                <circle className="track" cx="60" cy="60" r="52" />
+                <circle className="arc" cx="60" cy="60" r="52" />
+              </svg>
+              <strong>{Math.max(1, Math.ceil((watchUntil - Date.now()) / 1000))}<small>s</small></strong>
+            </div>
+            <h2 id="ck-watch-title">{text(lang, "Checking the bKash payment", "বিকাশ পেমেন্ট যাচাই হচ্ছে")}</h2>
+            <p>{text(lang, "If it is verified before 20 seconds, this closes and the payment is shown as successful.", "২০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
+          </div>
+        </div>
+      ) : null}
       {trxWarn ? (
         <div className="ck-warn" role="alertdialog" aria-modal="true" aria-labelledby="ck-warn-title">
           <div className="ck-warn-card">
