@@ -94,6 +94,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   const [cacheNote, setCacheNote] = useState(false);
   const [site, setSite] = useState<PublicSite | null>(null);
   const [adminMode, setAdminMode] = useState("");
+  const [portalOnline, setPortalOnline] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!readToken()) {
@@ -143,6 +144,25 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
       .catch(() => undefined);
     return () => window.removeEventListener("uniqpay-account", onAccount);
   }, [router]);
+
+  useEffect(() => {
+    if (!readToken()) return;
+    let stop = false;
+    async function load() {
+      try {
+        const row = await api<{ portalOnline?: boolean }>("/desk/summary");
+        if (!stop) setPortalOnline(row.portalOnline === true);
+      } catch {
+        if (!stop) setPortalOnline(false);
+      }
+    }
+    load();
+    const timer = setInterval(load, 20000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     applySiteChrome(site, { adminMode });
@@ -220,6 +240,14 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={navOpen ? "desk nav-open" : "desk"}>
+      <style>{`
+        .ext-pill{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border-radius:999px;text-decoration:none;font-weight:750;font-size:13px;white-space:nowrap;border:1px solid #7f1d1d;background:#3f1218;color:#fecaca}
+        .ext-pill.on{border-color:#115e59;background:#042f2e;color:#99f6e4}
+        .ext-dot{width:8px;height:8px;border-radius:99px;background:#fb7185;flex:none}
+        .ext-pill.on .ext-dot{background:#2dd4bf}
+        html[data-theme="light"] .ext-pill{background:#fff1f2;color:#9f1239;border-color:#fecdd3}
+        html[data-theme="light"] .ext-pill.on{background:#f0fdfa;color:#0f766e;border-color:#99f6e4}
+      `}</style>
       <header className="topbar">
         <div className="topbar-inner">
         <button className="menu-toggle" type="button" aria-label={navOpen ? "Close menu" : "Open menu"} aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)}>
@@ -258,6 +286,14 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
           </div>
+          <Link
+            href="/admin/bkash-portal"
+            className={portalOnline ? "ext-pill on" : "ext-pill"}
+            title="bKash extension"
+          >
+            <span className="ext-dot" aria-hidden />
+            {portalOnline === null ? "Extension …" : portalOnline ? "Extension online" : "Extension offline"}
+          </Link>
           <ThemeToggle />
           <button className={`cache-clear${clearing ? " busy" : ""}`} type="button" aria-label="Clear website cache" title="Clear website cache" disabled={clearing} onClick={() => void clearCache()}>
             <svg className="cache-server" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
