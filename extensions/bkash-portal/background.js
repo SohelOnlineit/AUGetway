@@ -258,7 +258,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     postRows(message.rows || []).then(
       (data) => {
         sendResponse({ ok: true, data });
-        if ((data.paid ?? 0) > 0 && sender.tab?.id) void signOutOfPortal(sender.tab.id);
+        if ((Number(data.paid ?? 0) > 0 || Number(data.matched ?? 0) > 0) && sender.tab?.id) void signOutOfPortal(sender.tab.id);
       },
       (error) => {
         rememberError(error);
@@ -349,6 +349,66 @@ async function clickAt(target, x, y) {
 }
 
 let signingIn = false;
+let loggingOut = false;
+
+const FIND_LOGOUT = `(() => {
+  function label(el) {
+    return (el.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "").replace(/\\s+/g, " ").trim();
+  }
+  function spot(el) {
+    const click = el.closest("button, a, [role='button'], li") || el;
+    click.scrollIntoView({ block: "center", inline: "nearest" });
+    const box = click.getBoundingClientRect();
+    if (box.width < 8 || box.height < 8) return null;
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }
+  const nodes = [...document.querySelectorAll("button, a, [role='button'], li, span, div, p")];
+  const confirm = nodes.find((el) => /^yes,?\\s*log\\s*out$/i.test(label(el)));
+  if (confirm) {
+    const point = spot(confirm);
+    return point ? { step: "confirm", x: point.x, y: point.y } : { step: "missing" };
+  }
+  const menus = nodes.filter((el) => /^log\\s*out$/i.test(label(el)) && el.getBoundingClientRect().left < 420);
+  menus.sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+  if (!menus[0]) return { step: "missing" };
+  const point = spot(menus[0]);
+  return point ? { step: "menu", x: point.x, y: point.y } : { step: "missing" };
+})()`;
+
+async function readLogout(target) {
+  const result = await chrome.debugger.sendCommand(target, "Runtime.evaluate", { expression: FIND_LOGOUT, returnByValue: true });
+  return result?.result?.value || { step: "missing" };
+}
+
+async function signOutBkash(tabId) {
+  if (loggingOut || signingIn) return false;
+  loggingOut = true;
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, "1.3");
+  } catch {
+    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+    await chrome.debugger.attach(target, "1.3");
+  }
+  try {
+    let page = await readLogout(target);
+    if (page.step === "missing") throw new Error("Logout was not on the bKash page");
+    if (page.step === "menu") {
+      await clickAt(target, page.x, page.y);
+      for (let attempt = 0; attempt < 16 && page.step !== "confirm"; attempt += 1) {
+        await delay(300);
+        page = await readLogout(target);
+      }
+    }
+    if (page.step !== "confirm") throw new Error("bKash did not open the logout confirm");
+    await delay(250);
+    await clickAt(target, page.x, page.y);
+    return true;
+  } finally {
+    loggingOut = false;
+    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+  }
+}
 
 async function signIntoBkash(tabId) {
   if (signingIn) return true;
@@ -407,11 +467,9 @@ async function ensureScript(tabId) {
 async function signOutOfPortal(tabId) {
   await chrome.storage.local.set({ logoutAt: Date.now(), watch: { key: "", attempts: 0, at: 0 } });
   try {
-    await ensureScript(tabId);
-    const response = await chrome.tabs.sendMessage(tabId, { type: "logout" });
-    if (response?.ok) return true;
-    await rememberError(new Error("bKash logout did not finish"));
-    return false;
+    const ok = await signOutBkash(tabId);
+    if (!ok) await rememberError(new Error("bKash logout did not finish"));
+    return ok;
   } catch (error) {
     await rememberError(error);
     return false;
@@ -474,8 +532,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.8") {
-    await chrome.storage.local.set({ build: "1.2.8" });
+  if (stored.build !== "1.2.9") {
+    await chrome.storage.local.set({ build: "1.2.9" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

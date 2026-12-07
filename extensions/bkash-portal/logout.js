@@ -16,10 +16,10 @@ function logoutTarget(doc) {
       };
     })
     .filter(Boolean);
-  const confirm = labelled.find((item) => /^yes,?\s*logout$/i.test(item.text));
+  const confirm = labelled.find((item) => /^yes,?\s*log\s*out$/i.test(item.text));
   if (confirm) return { step: "confirm", x: confirm.x, y: confirm.y };
   const menu = labelled
-    .filter((item) => /^logout$/i.test(item.text))
+    .filter((item) => /^log\s*out$/i.test(item.text))
     .sort((left, right) => left.width - right.width)[0];
   if (!menu) return { step: "missing" };
   return { step: "menu", x: menu.x, y: menu.y };
