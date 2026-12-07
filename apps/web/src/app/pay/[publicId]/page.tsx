@@ -226,7 +226,7 @@ export default function PayPage() {
     setError("");
     setTrxWarn(false);
     missText.current = "";
-    setWatchUntil(Date.now() + 20_000);
+    setWatchUntil(Date.now() + 30_000);
     try {
       const next = await api<CheckoutCard>(`/public/pay/${params.publicId}/proof`, {
         method: "POST",
@@ -561,7 +561,7 @@ export default function PayPage() {
             .ck-watch-ring svg{width:148px;height:148px;transform:rotate(-90deg)}
             .ck-watch-ring circle{fill:none;stroke-width:8}
             .ck-watch-ring .track{stroke:rgba(226,19,110,.18)}
-            .ck-watch-ring .arc{stroke:#e2136e;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;animation:ck-watch-drain 20s linear forwards}
+            .ck-watch-ring .arc{stroke:#e2136e;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;animation:ck-watch-drain 30s linear forwards}
             .ck-watch-ring strong{position:absolute;inset:0;display:grid;place-items:center;font-size:42px;letter-spacing:-.04em}
             .ck-watch-ring strong small{font-size:16px;margin-left:2px;color:var(--muted)}
             @keyframes ck-watch-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
@@ -576,7 +576,7 @@ export default function PayPage() {
               <strong>{Math.max(1, Math.ceil((watchUntil - Date.now()) / 1000))}<small>s</small></strong>
             </div>
             <h2 id="ck-watch-title">{text(lang, "Checking the bKash payment", "বিকাশ পেমেন্ট যাচাই হচ্ছে")}</h2>
-            <p>{text(lang, "If it is verified before 20 seconds, this closes and the payment is shown as successful.", "২০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
+            <p>{text(lang, "If it is verified before 30 seconds, this closes and the payment is shown as successful.", "৩০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
           </div>
         </div>
       ) : null}
