@@ -1,5 +1,31 @@
 const seen = new Set();
 
+function portalAlive() {
+  try {
+    return Boolean(chrome.runtime && chrome.runtime.id);
+  } catch {
+    return false;
+  }
+}
+
+function portalSend(message, onReply) {
+  if (!portalAlive()) return false;
+  try {
+    chrome.runtime.sendMessage(message, (response) => {
+      let failed = false;
+      try {
+        failed = Boolean(chrome.runtime.lastError);
+      } catch {
+        failed = true;
+      }
+      if (typeof onReply === "function") onReply(failed ? undefined : response);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function onLoginPage() {
   return /\/login\/?$/i.test(location.pathname);
 }
@@ -37,10 +63,13 @@ function send(rows) {
     fresh.push(row);
   }
   if (!fresh.length) return;
-  chrome.runtime.sendMessage({ type: "bkash-rows", rows: fresh }, (response) => {
+  const sent = portalSend({ type: "bkash-rows", rows: fresh }, (response) => {
     if (response?.ok) return;
     for (const row of fresh) seen.delete(String(row.trxId || "").toUpperCase().replace(/\s+/g, ""));
   });
+  if (!sent) {
+    for (const row of fresh) seen.delete(String(row.trxId || "").toUpperCase().replace(/\s+/g, ""));
+  }
 }
 
 window.addEventListener("message", (event) => {
@@ -72,7 +101,7 @@ const LOGIN_WAIT_KEY = "augetway-bkash-login-at";
 let loginTimer = 0;
 
 function clickLogin() {
-  chrome.runtime.sendMessage({ type: "arm-login" }, () => void chrome.runtime.lastError);
+  portalSend({ type: "arm-login" });
 }
 
 function scheduleLogin(waitMs) {
@@ -96,9 +125,10 @@ function resumeLoginWait() {
 
 function trustedPoint(x, y) {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "trusted-click", x, y }, (response) => {
+    const sent = portalSend({ type: "trusted-click", x, y }, (response) => {
       resolve(response?.ok === true);
     });
+    if (!sent) resolve(false);
   });
 }
 
@@ -147,11 +177,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 });
 
-setInterval(() => {
-  chrome.runtime.sendMessage({ type: "portal-tick" }, () => void chrome.runtime.lastError);
+const portalTick = window.setInterval(() => {
+  if (!portalSend({ type: "portal-tick" })) window.clearInterval(portalTick);
 }, 4000);
 
-chrome.runtime.sendMessage({ type: "portal-config" }, (cfg) => {
+portalSend({ type: "portal-config" }, (cfg) => {
   if (cfg?.enabled !== true) return;
   if (onLoginPage()) resumeLoginWait();
   else readPage();
