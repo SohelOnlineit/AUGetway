@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AU-Getway bKash</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <h1>bKash portal</h1>
+    <p class="lead">ট্রানজ্যাকশন পেজ খোলা রাখুন। কেউ ট্রানজ্যাকশন আইডি সাবমিট করলেই পেজ একবার রিলোড হবে। লগআউট থাকলে সেভ করা পাসওয়ার্ড দিয়ে Log In চাপবে। Cloudflare থাকলে আগে পেজ রিফ্রেশ করে ৩০ সেকেন্ড পর চাপবে।</p>
+    <label>Desk address<input id="origin" type="url" placeholder="https://pay.uniqbd.com" autocomplete="off" /></label>
+    <label>Secret code<input id="key" type="password" placeholder="bk1.…" autocomplete="off" spellcheck="false" /></label>
+    <p id="saved" class="lead"></p>
+    <label>Ask the desk every
+      <select id="seconds">
+        <option value="15">15 seconds</option>
+        <option value="30">30 seconds</option>
+        <option value="45">45 seconds</option>
+        <option value="60">1 minute</option>
+        <option value="120">2 minutes</option>
+      </select>
+    </label>
+    <label class="check"><input id="enabled" type="checkbox" /> Send live payments</label>
+    <button id="save" type="button">Save</button>
+    <p id="status" role="status"></p>
+    <script src="popup.js"></script>
+  </body>
+</html>

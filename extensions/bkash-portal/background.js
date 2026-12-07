@@ -1,0 +1,460 @@
+importScripts("watch.js");
+
+const BUILTIN = [/^https:\/\/pay\.uniqbd\.com$/i, /^https:\/\/pay\.amarpin\.com$/i, /^http:\/\/127\.0\.0\.1(?::\d+)?$/i, /^http:\/\/localhost(?::\d+)?$/i];
+
+function originOf(value) {
+  const url = new URL(String(value || "").trim());
+  const host = url.hostname;
+  const local = host === "localhost" || host === "127.0.0.1";
+  if (url.username || url.password) throw new Error("Do not put a password in the address");
+  if (url.protocol === "http:" && !local) throw new Error("Use https for the desk address");
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Use an https address");
+  return url.origin;
+}
+
+function parseBundle(value) {
+  const match = /^bk1\.([A-Za-z0-9]{20,32})\.([A-Za-z0-9_-]{32,80})$/.exec(String(value || "").trim());
+  if (!match) throw new Error("Paste the secret code from bKash Portal");
+  return { keyId: match[1], secret: match[2] };
+}
+
+function wire(value, max) {
+  return String(value ?? "").replace(/[\r\n]/g, "").trim().slice(0, max);
+}
+
+function wirePayments(rows) {
+  return (Array.isArray(rows) ? rows : []).slice(0, 40).map((row) => ({
+    trxId: wire(row?.trxId, 40),
+    amount: wire(row?.amount, 20),
+    counterparty: wire(row?.counterparty, 24),
+    at: wire(row?.at, 40),
+    type: wire(row?.type, 40),
+    status: wire(row?.status, 40),
+  }));
+}
+
+function canonical(ts, nonce, payments) {
+  const lines = payments.map((row) => [row.trxId, row.amount, row.counterparty, row.at, row.type, row.status].join("|"));
+  return `${ts}.${nonce}.${lines.join("\n")}`;
+}
+
+async function signHex(secret, text) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(text));
+  return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function lockSecret() {
+  if (!chrome.storage.local.setAccessLevel) return;
+  await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+}
+
+async function allowed(origin) {
+  if (BUILTIN.some((pattern) => pattern.test(origin))) return true;
+  return chrome.permissions.contains({ origins: [`${origin}/*`] });
+}
+
+async function publicState() {
+  const stored = await chrome.storage.local.get(["origin", "seconds", "enabled", "status", "keyId", "secret"]);
+  return {
+    origin: stored.origin || "https://pay.uniqbd.com",
+    seconds: stored.seconds || 30,
+    enabled: stored.enabled === true,
+    hasKey: Boolean(stored.keyId && stored.secret),
+    status: stored.status || null,
+  };
+}
+
+async function postRows(rows) {
+  const stored = await chrome.storage.local.get({ enabled: false, origin: "https://pay.uniqbd.com", keyId: "", secret: "" });
+  if (!stored.enabled) return { ok: false, message: "Sync is off" };
+  const origin = originOf(stored.origin);
+  if (!stored.keyId || !stored.secret) throw new Error("Paste the secret code from bKash Portal");
+  if (!(await allowed(origin))) throw new Error("Allow this extension to reach " + origin);
+  const payments = wirePayments(rows);
+  const ts = Date.now().toString();
+  const nonce = crypto.randomUUID();
+  const signature = await signHex(stored.secret, canonical(ts, nonce, payments));
+  const response = await fetch(`${origin}/api/portal/bkash`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-portal-id": stored.keyId,
+      "x-portal-ts": ts,
+      "x-portal-nonce": nonce,
+      "x-portal-sign": signature,
+    },
+    body: JSON.stringify({ payments }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
+    throw new Error(message || "The desk refused the payments");
+  }
+  await chrome.storage.local.set({
+    status: {
+      at: new Date().toISOString(),
+      saved: data.saved ?? 0,
+      duplicate: data.duplicate ?? 0,
+      matched: data.matched ?? 0,
+      skipped: data.skipped ?? 0,
+      error: "",
+    },
+  });
+  return data;
+}
+
+async function fetchWants() {
+  const stored = await chrome.storage.local.get({ enabled: false, origin: "https://pay.uniqbd.com", keyId: "", secret: "" });
+  if (!stored.enabled) return [];
+  const origin = originOf(stored.origin);
+  if (!stored.keyId || !stored.secret) throw new Error("Paste the secret code from bKash Portal");
+  if (!(await allowed(origin))) throw new Error("Allow this extension to reach " + origin);
+  const ts = Date.now().toString();
+  const nonce = crypto.randomUUID();
+  const signature = await signHex(stored.secret, `${ts}.${nonce}.wants`);
+  const response = await fetch(`${origin}/api/portal/bkash/wants`, {
+    headers: {
+      "x-portal-id": stored.keyId,
+      "x-portal-ts": ts,
+      "x-portal-nonce": nonce,
+      "x-portal-sign": signature,
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
+    throw new Error(message || "The desk refused the check");
+  }
+  return Array.isArray(data.wants) ? data.wants : [];
+}
+
+let looking = false;
+
+async function look() {
+  if (looking) return;
+  looking = true;
+  try {
+  const stored = await chrome.storage.local.get({ enabled: false, watch: null });
+  if (!stored.enabled) return;
+  let wants = [];
+  try {
+    wants = await fetchWants();
+  } catch (error) {
+    await rememberError(error);
+    return;
+  }
+  const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
+  const tab = tabs.find((item) => item.active) || tabs[0];
+  const mode = /\/login/i.test(tab?.url || "") ? "login" : "reload";
+  const decision = portalShouldReload(stored.watch, wants, Date.now(), mode);
+  if (decision.action === "idle" || decision.action === "wait") {
+    await chrome.storage.local.set({ watch: decision.state });
+    return;
+  }
+  if (!tab?.id) {
+    await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
+    return;
+  }
+  if (decision.action === "login") await loginFromPortal(tab.id);
+  else await reloadTab(tab.id);
+  await chrome.storage.local.set({ watch: decision.state });
+  } finally {
+    looking = false;
+  }
+}
+
+async function rememberError(error) {
+  const current = await chrome.storage.local.get({ status: {} });
+  await chrome.storage.local.set({
+    status: { ...current.status, at: new Date().toISOString(), error: error instanceof Error ? error.message : "Could not send" },
+  });
+}
+
+async function tellTabs() {
+  const state = await publicState();
+  const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
+  for (const tab of tabs) {
+    if (!tab.id) continue;
+    chrome.tabs.sendMessage(tab.id, { type: "config", enabled: state.enabled, seconds: state.seconds }).catch(() => {});
+  }
+}
+
+function extensionPage(sender) {
+  if (sender?.id !== chrome.runtime.id || sender.tab) return false;
+  const own = chrome.runtime.getURL("");
+  return !sender.url || sender.url.startsWith(own);
+}
+
+function portalTab(sender) {
+  return typeof sender?.tab?.url === "string" && sender.tab.url.startsWith("https://merchantportal.bkash.com/");
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "portal-state" || message?.type === "portal-config") {
+    if (message.type === "portal-state" && !extensionPage(sender)) return;
+    if (message.type === "portal-config" && !portalTab(sender)) return;
+    publicState().then(
+      (state) => sendResponse(message.type === "portal-config" ? { enabled: state.enabled, seconds: state.seconds } : state),
+      () => sendResponse({ enabled: false, seconds: 30, hasKey: false }),
+    );
+    return true;
+  }
+  if (message?.type === "portal-tick" && portalTab(sender)) {
+    look();
+    return;
+  }
+  if (message?.type === "arm-login" && portalTab(sender) && sender.tab?.id) {
+    signIntoBkash(sender.tab.id).then(
+      () => sendResponse({ ok: true }),
+      (error) => {
+        rememberError(error);
+        sendResponse({ ok: false });
+      },
+    );
+    return true;
+  }
+  if (message?.type === "trusted-click" && portalTab(sender) && sender.tab?.id) {
+    const x = Number(message.x);
+    const y = Number(message.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > 4000 || y > 4000) {
+      sendResponse({ ok: false });
+      return;
+    }
+    trustedClick(sender.tab.id, x, y).then(
+      () => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false }),
+    );
+    return true;
+  }
+  if (message?.type === "bkash-note" && portalTab(sender)) {
+    rememberError(new Error(String(message.message || "bKash needs a login"))).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if ((message?.type === "bkash-pulse" || message?.type === "bkash-rows") && !portalTab(sender)) return;
+  if (message?.type === "bkash-pulse") {
+    postRows([]).then(
+      () => sendResponse({ ok: true }),
+      (error) => {
+        rememberError(error);
+        sendResponse({ ok: false, message: error instanceof Error ? error.message : "Could not reach the desk" });
+      },
+    );
+    return true;
+  }
+  if (message?.type === "bkash-rows") {
+    postRows(message.rows || []).then(
+      (data) => sendResponse({ ok: true, data }),
+      (error) => {
+        rememberError(error);
+        sendResponse({ ok: false, message: error instanceof Error ? error.message : "Could not send" });
+      },
+    );
+    return true;
+  }
+  if (message?.type === "save-settings" && !extensionPage(sender)) return;
+  if (message?.type === "save-settings") {
+    saveSettings(message).then(
+      () => sendResponse({ ok: true }),
+      (error) => sendResponse({ ok: false, message: error instanceof Error ? error.message : "Could not save" }),
+    );
+    return true;
+  }
+  return undefined;
+});
+
+async function deliver(tabId, message) {
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, message);
+    if (response?.ok) return true;
+  } catch {
+    /* The open tab has no extension script yet. */
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "content.js"] });
+    const response = await chrome.tabs.sendMessage(tabId, message);
+    return response?.ok === true;
+  } catch (error) {
+    await rememberError(error);
+    return false;
+  }
+}
+
+async function reloadTab(tabId) {
+  try {
+    await chrome.tabs.reload(tabId);
+    return true;
+  } catch (error) {
+    await rememberError(error);
+    return false;
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const LOGIN_PAGE = `(() => {
+  function center(el) {
+    const box = el.getBoundingClientRect();
+    if (box.width < 20 || box.height < 12) return null;
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }
+  const button = [...document.querySelectorAll("button")].find((el) => /^log\\s*in$/i.test((el.innerText || "").replace(/\\s+/g, " ").trim()));
+  let login = null;
+  if (button) {
+    const spot = center(button);
+    const color = getComputedStyle(button).backgroundColor;
+    const parts = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(color);
+    let pink = false;
+    if (parts) {
+      const red = Number(parts[1]);
+      const green = Number(parts[2]);
+      const blue = Number(parts[3]);
+      pink = red > 160 && red > green + 40 && red > blue + 40;
+    }
+    const disabled = button.disabled || button.hasAttribute("disabled") || /disabled/i.test(String(button.className));
+    login = spot ? { x: spot.x, y: spot.y, active: pink && !disabled } : null;
+  }
+  const heading = [...document.querySelectorAll("h1,h2,h3,p,span,div")].find((el) => /^welcome to bkash$/i.test((el.innerText || "").replace(/\\s+/g, " ").trim()));
+  const blank = heading ? center(heading) : { x: 90, y: 170 };
+  return { blank, login };
+})()`;
+
+async function readLogin(target) {
+  const result = await chrome.debugger.sendCommand(target, "Runtime.evaluate", { expression: LOGIN_PAGE, returnByValue: true });
+  return result?.result?.value || { email: null, password: null, login: null };
+}
+
+async function clickAt(target, x, y) {
+  const point = { x, y, button: "left", clickCount: 1, pointerType: "mouse" };
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed", buttons: 1 });
+  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased", buttons: 0 });
+}
+
+let signingIn = false;
+
+async function signIntoBkash(tabId) {
+  if (signingIn) return true;
+  signingIn = true;
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, "1.3");
+  } catch {
+    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+    await chrome.debugger.attach(target, "1.3");
+  }
+  try {
+    let page = await readLogin(target);
+    if (!page.login) throw new Error("Log In button was not on the bKash page");
+    if (!page.login.active && page.blank) {
+      await clickAt(target, page.blank.x, page.blank.y);
+      for (let attempt = 0; attempt < 10 && !page.login?.active; attempt += 1) {
+        await delay(300);
+        page = await readLogin(target);
+      }
+    }
+    if (!page.login?.active) throw new Error("Log In did not turn pink");
+    await delay(400);
+    await clickAt(target, page.login.x, page.login.y);
+    return true;
+  } finally {
+    signingIn = false;
+    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+  }
+}
+
+async function loginFromPortal(tabId) {
+  try {
+    await ensureScript(tabId);
+    const plan = await chrome.tabs.sendMessage(tabId, { type: "login-plan" });
+    if (plan?.action === "ready") return true;
+    if (plan?.waitMs) await delay(Math.min(2000, Number(plan.waitMs) || 0));
+    await signIntoBkash(tabId);
+    return true;
+  } catch (error) {
+    await rememberError(error);
+    return false;
+  }
+}
+
+async function ensureScript(tabId) {
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, { type: "ping" });
+    if (response?.ok) return;
+  } catch {
+    /* The open tab has no extension script yet. */
+  }
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "content.js"] });
+}
+
+async function trustedClick(tabId, x, y) {
+  const target = { tabId };
+  await chrome.debugger.attach(target, "1.3");
+  try {
+    const point = { x, y, button: "left", clickCount: 1 };
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
+  } finally {
+    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+  }
+}
+
+async function saveSettings(message) {
+  const origin = originOf(message.origin);
+  if (!(await allowed(origin))) throw new Error("Allow this extension to reach " + origin);
+  const seconds = Math.min(120, Math.max(15, Number(message.seconds) || 30));
+  const next = { origin, seconds, enabled: message.enabled === true };
+  const pasted = String(message.key || "").trim();
+  if (pasted) Object.assign(next, parseBundle(pasted));
+  else {
+    const current = await chrome.storage.local.get({ keyId: "", secret: "" });
+    if (next.enabled && (!current.keyId || !current.secret)) throw new Error("Paste the secret code from bKash Portal");
+  }
+  await chrome.storage.local.set(next);
+  await chrome.storage.local.remove(["key", "watch"]);
+  await armAlarm();
+  await tellTabs();
+}
+
+async function armAlarm() {
+  await chrome.alarms.clear("bkash-refresh");
+  await chrome.alarms.clear("bkash-watch");
+  const stored = await chrome.storage.local.get({ enabled: false, seconds: 30 });
+  if (!stored.enabled) return;
+  const minutes = Math.max(0.5, Number(stored.seconds) / 60);
+  chrome.alarms.create("bkash-watch", { periodInMinutes: minutes, delayInMinutes: minutes });
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "bkash-watch") look();
+});
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status !== "complete") return;
+  if (!tab.url || !tab.url.startsWith("https://merchantportal.bkash.com/")) return;
+  if (/\/login/i.test(tab.url)) return;
+  setTimeout(() => {
+    chrome.tabs.sendMessage(tabId, { type: "read" }).catch(() => {});
+  }, 1500);
+});
+
+let fastWatch = 0;
+
+lockSecret().then(async () => {
+  const stored = await chrome.storage.local.get({ build: "" });
+  if (stored.build !== "1.2.7") {
+    await chrome.storage.local.set({ build: "1.2.7" });
+    await chrome.storage.local.remove("watch");
+  }
+  armAlarm();
+  tellTabs();
+  look();
+  if (fastWatch) clearInterval(fastWatch);
+  fastWatch = setInterval(() => look(), 12000);
+});
+chrome.runtime.onInstalled.addListener(() => lockSecret().then(armAlarm));
+chrome.runtime.onStartup.addListener(() => lockSecret().then(armAlarm));

@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "AU-Getway bKash Portal",
+  "version": "1.2.7",
+  "description": "Reads payments from your own bKash merchant portal tab and sends the transaction IDs to your AU-Getway desk.",
+  "permissions": ["storage", "alarms", "tabs", "debugger", "scripting"],
+  "host_permissions": [
+    "https://merchantportal.bkash.com/*",
+    "https://pay.uniqbd.com/*",
+    "https://pay.amarpin.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "AU-Getway bKash",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://merchantportal.bkash.com/*"],
+      "js": ["extract.js", "page-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://merchantportal.bkash.com/*"],
+      "js": ["extract.js", "login-plan.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { portalShouldReload } = require("./watch.js");
+
+test("an empty list never reloads the portal", () => {
+  const result = portalShouldReload({ key: "OLD@1", attempts: 1, at: 0 }, [], 10_000);
+  assert.equal(result.action, "idle");
+  assert.equal(result.state.key, "");
+});
+
+test("a newly submitted id reloads once, then waits", () => {
+  const first = portalShouldReload(null, [{ trxId: "abc12345", at: "t1" }], 1_000);
+  assert.equal(first.action, "reload");
+  const again = portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 2_000);
+  assert.equal(again.action, "wait");
+  const later = portalShouldReload(again.state, [{ trxId: "abc12345", at: "t1" }], 40_000);
+  assert.equal(later.action, "reload");
+  assert.equal(later.state.attempts, 2);
+});
+
+test("the same id stops after three looks, and a new submit starts again", () => {
+  let state = { key: "ABC12345@t1", attempts: 3, at: 1_000 };
+  assert.equal(portalShouldReload(state, [{ trxId: "ABC12345", at: "t1" }], 90_000).action, "idle");
+  const fresh = portalShouldReload(state, [{ trxId: "ABC12345", at: "t2" }], 90_000);
+  assert.equal(fresh.action, "reload");
+  assert.equal(fresh.state.attempts, 1);
+});
+
+test("the login page is clicked again without a reload", () => {
+  const first = portalShouldReload(null, [{ trxId: "abc12345", at: "t1" }], 1_000, "login");
+  assert.equal(first.action, "login");
+  assert.equal(portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 2_000, "login").action, "wait");
+  const later = portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 10_000, "login");
+  assert.equal(later.action, "login");
+  assert.equal(later.state.attempts, 2);
+});
