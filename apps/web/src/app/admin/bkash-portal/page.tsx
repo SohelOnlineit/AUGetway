@@ -107,7 +107,7 @@ export default function BkashPortalPage() {
         </article>
         <article className="int-card">
           <strong>Allowed addresses</strong>
-          <p className="muted">The extension can send payments only from these networks. Until you add one, every update is refused.</p>
+          <p className="muted">The office network 103.114.38.0/24 is already allowed. Any other network is refused until it is added here.</p>
           <p>This desk is open from <span className="token">{status?.visitor || "unknown"}</span></p>
           {status?.visitor ? (
             <button className="mgw-new" type="button" disabled={busy || (status.allow ?? []).includes(status.visitor)} onClick={() => saveAllow([...(status.allow ?? []), status.visitor])}>

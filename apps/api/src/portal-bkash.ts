@@ -146,9 +146,19 @@ export function portalIp(raw: string): string {
   return groups.map((part) => part.padStart(4, "0")).join(":");
 }
 
+/** 103.114.38.0/24. The same block that may open the whole admin desk. */
+function isOfficeBlock(ip: string) {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return false;
+  const octets = parts.map((part) => Number(part));
+  return octets[0] === 103 && octets[1] === 114 && octets[2] === 38 && octets.every((octet) => octet <= 255);
+}
+
 export function portalIpAllowed(client: string, allow: string[]) {
   const seen = portalIp(client);
   if (!seen) return false;
+  // The office block may send portal payments without being typed on the bKash Portal page.
+  if (isOfficeBlock(seen)) return true;
   return allow.some((item) => portalIp(item) === seen);
 }
 
