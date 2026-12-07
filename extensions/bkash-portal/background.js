@@ -532,8 +532,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.10") {
-    await chrome.storage.local.set({ build: "1.2.10" });
+  if (stored.build !== "1.2.11") {
+    await chrome.storage.local.set({ build: "1.2.11" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

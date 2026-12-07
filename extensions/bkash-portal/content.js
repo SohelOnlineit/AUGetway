@@ -147,35 +147,52 @@ async function logoutPortal() {
   return trustedPoint(page.x, page.y);
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message?.type === "ping") {
-    sendResponse({ ok: true });
-    return;
+function reply(sendResponse, payload) {
+  try {
+    sendResponse(payload);
+  } catch {
+    /* The extension was reloaded while this bKash tab stayed open. */
   }
-  if (message?.type === "login-plan") {
-    if (!onLoginPage()) {
-      readPage();
-      sendResponse({ action: "ready", waitMs: 0 });
-      return;
+}
+
+try {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    try {
+      if (!portalAlive()) return;
+      if (message?.type === "ping") {
+        reply(sendResponse, { ok: true });
+        return;
+      }
+      if (message?.type === "login-plan") {
+        if (!onLoginPage()) {
+          readPage();
+          reply(sendResponse, { action: "ready", waitMs: 0 });
+          return;
+        }
+        reply(sendResponse, loginPlan(cloudflareState(document)));
+        return;
+      }
+      if (message?.type === "login") {
+        if (onLoginPage()) beginLogin();
+        else readPage();
+        reply(sendResponse, { ok: true });
+        return;
+      }
+      if (message?.type === "logout") {
+        logoutPortal().then((ok) => reply(sendResponse, { ok: ok === true }));
+        return true;
+      }
+      if (message?.type === "read") {
+        readPage();
+        reply(sendResponse, { ok: true });
+      }
+    } catch {
+      /* Same reload case. A dead page script must not surface as an extension error. */
     }
-    sendResponse(loginPlan(cloudflareState(document)));
-    return;
-  }
-  if (message?.type === "login") {
-    if (onLoginPage()) beginLogin();
-    else readPage();
-    sendResponse({ ok: true });
-    return;
-  }
-  if (message?.type === "logout") {
-    logoutPortal().then((ok) => sendResponse({ ok: ok === true }));
-    return true;
-  }
-  if (message?.type === "read") {
-    readPage();
-    sendResponse({ ok: true });
-  }
-});
+  });
+} catch {
+  /* Context was already gone when this script started. */
+}
 
 const portalTick = window.setInterval(() => {
   if (!portalSend({ type: "portal-tick" })) window.clearInterval(portalTick);
