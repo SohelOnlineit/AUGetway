@@ -94,6 +94,29 @@ function resumeLoginWait() {
   beginLogin();
 }
 
+function trustedPoint(x, y) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "trusted-click", x, y }, (response) => {
+      resolve(response?.ok === true);
+    });
+  });
+}
+
+async function logoutPortal() {
+  if (onLoginPage() || typeof logoutTarget !== "function") return true;
+  let page = logoutTarget(document);
+  if (page.step === "missing") return true;
+  if (page.step === "menu") {
+    if (!(await trustedPoint(page.x, page.y))) return false;
+    for (let attempt = 0; attempt < 12 && page.step !== "confirm"; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+      page = logoutTarget(document);
+    }
+  }
+  if (page.step !== "confirm") return false;
+  return trustedPoint(page.x, page.y);
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "ping") {
     sendResponse({ ok: true });
@@ -113,6 +136,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     else readPage();
     sendResponse({ ok: true });
     return;
+  }
+  if (message?.type === "logout") {
+    logoutPortal().then((ok) => sendResponse({ ok: ok === true }));
+    return true;
   }
   if (message?.type === "read") {
     readPage();

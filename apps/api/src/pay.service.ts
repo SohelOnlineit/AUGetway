@@ -2775,16 +2775,28 @@ export class PayService implements OnModuleInit {
       orderBy: { createdAt: "asc" },
       take: 20,
     });
-    const found = rows.length
+    const ids = rows.map((row) => row.trxId);
+    const found = ids.length
       ? await this.prisma.inboxNotice.findMany({
-          where: { receivedKey: { in: rows.map((row) => row.trxId) }, handset: { ownerId: key.ownerId } },
+          where: { receivedKey: { in: ids }, handset: { ownerId: key.ownerId } },
           select: { receivedKey: true },
         })
       : [];
     const seen = new Set(found.map((row) => row.receivedKey));
+    const paidRows = ids.length
+      ? await this.prisma.checkout.findMany({
+          where: { ownerId: key.ownerId, status: "paid", providerRef: { in: ids } },
+          select: { providerRef: true },
+        })
+      : [];
+    const paidIds = [...new Set(paidRows.map((row) => (row.providerRef ?? "").toUpperCase()).filter(Boolean))];
+    if (paidIds.length) {
+      await this.prisma.portalWant.deleteMany({ where: { ownerId: key.ownerId, trxId: { in: paidIds } } });
+    }
     return {
+      logout: paidIds.length > 0,
       wants: rows
-        .filter((row) => !seen.has(row.trxId))
+        .filter((row) => !seen.has(row.trxId) && !paidIds.includes(row.trxId))
         .map((row) => ({ trxId: row.trxId, at: row.createdAt.toISOString() })),
     };
   }
@@ -2806,6 +2818,7 @@ export class PayService implements OnModuleInit {
     let saved = 0;
     let duplicate = 0;
     let matched = 0;
+    let paid = 0;
     let skipped = 0;
     for (const raw of wire) {
       const payment = acceptPortalPayment(raw, normalizeTrxRef);
@@ -2826,13 +2839,20 @@ export class PayService implements OnModuleInit {
         });
         saved += 1;
         const hit = await this.matchOwner(key.ownerId, body, row.id, "bKash", "bkash_portal");
-        if (hit) matched += 1;
+        if (hit) {
+          matched += 1;
+          const settled = await this.prisma.checkout.findFirst({
+            where: { ownerId: key.ownerId, publicId: hit, status: "paid" },
+            select: { id: true },
+          });
+          if (settled) paid += 1;
+        }
       } catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
         duplicate += 1;
       }
     }
-    return { ok: true as const, saved, duplicate, matched, skipped };
+    return { ok: true as const, saved, duplicate, matched, paid, skipped };
   }
 
   async notice(userId: string, input: { uid: string; body: string; sender?: string; receivedKey?: string }) {

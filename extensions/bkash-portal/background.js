@@ -107,7 +107,7 @@ async function postRows(rows) {
 
 async function fetchWants() {
   const stored = await chrome.storage.local.get({ enabled: false, origin: "https://pay.uniqbd.com", keyId: "", secret: "" });
-  if (!stored.enabled) return [];
+  if (!stored.enabled) return { wants: [], logout: false };
   const origin = originOf(stored.origin);
   if (!stored.keyId || !stored.secret) throw new Error("Paste the secret code from bKash Portal");
   if (!(await allowed(origin))) throw new Error("Allow this extension to reach " + origin);
@@ -127,7 +127,10 @@ async function fetchWants() {
     const message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
     throw new Error(message || "The desk refused the check");
   }
-  return Array.isArray(data.wants) ? data.wants : [];
+  return {
+    wants: Array.isArray(data.wants) ? data.wants : [],
+    logout: data.logout === true,
+  };
 }
 
 let looking = false;
@@ -136,11 +139,15 @@ async function look() {
   if (looking) return;
   looking = true;
   try {
-  const stored = await chrome.storage.local.get({ enabled: false, watch: null });
+  const stored = await chrome.storage.local.get({ enabled: false, watch: null, logoutAt: 0 });
   if (!stored.enabled) return;
+  if (Date.now() - Number(stored.logoutAt || 0) < 25000) return;
   let wants = [];
+  let logout = false;
   try {
-    wants = await fetchWants();
+    const packet = await fetchWants();
+    wants = packet.wants;
+    logout = packet.logout;
   } catch (error) {
     await rememberError(error);
     return;
@@ -148,6 +155,10 @@ async function look() {
   const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
   const tab = tabs.find((item) => item.active) || tabs[0];
   const mode = /\/login/i.test(tab?.url || "") ? "login" : "reload";
+  if (logout && tab?.id && mode !== "login") {
+    await signOutOfPortal(tab.id);
+    return;
+  }
   const decision = portalShouldReload(stored.watch, wants, Date.now(), mode);
   if (decision.action === "idle" || decision.action === "wait") {
     await chrome.storage.local.set({ watch: decision.state });
@@ -245,7 +256,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === "bkash-rows") {
     postRows(message.rows || []).then(
-      (data) => sendResponse({ ok: true, data }),
+      (data) => {
+        sendResponse({ ok: true, data });
+        if ((data.paid ?? 0) > 0 && sender.tab?.id) void signOutOfPortal(sender.tab.id);
+      },
       (error) => {
         rememberError(error);
         sendResponse({ ok: false, message: error instanceof Error ? error.message : "Could not send" });
@@ -272,7 +286,7 @@ async function deliver(tabId, message) {
     /* The open tab has no extension script yet. */
   }
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "content.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "logout.js", "content.js"] });
     const response = await chrome.tabs.sendMessage(tabId, message);
     return response?.ok === true;
   } catch (error) {
@@ -387,7 +401,21 @@ async function ensureScript(tabId) {
   } catch {
     /* The open tab has no extension script yet. */
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "content.js"] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "logout.js", "content.js"] });
+}
+
+async function signOutOfPortal(tabId) {
+  await chrome.storage.local.set({ logoutAt: Date.now(), watch: { key: "", attempts: 0, at: 0 } });
+  try {
+    await ensureScript(tabId);
+    const response = await chrome.tabs.sendMessage(tabId, { type: "logout" });
+    if (response?.ok) return true;
+    await rememberError(new Error("bKash logout did not finish"));
+    return false;
+  } catch (error) {
+    await rememberError(error);
+    return false;
+  }
 }
 
 async function trustedClick(tabId, x, y) {
@@ -446,8 +474,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.7") {
-    await chrome.storage.local.set({ build: "1.2.7" });
+  if (stored.build !== "1.2.8") {
+    await chrome.storage.local.set({ build: "1.2.8" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();
