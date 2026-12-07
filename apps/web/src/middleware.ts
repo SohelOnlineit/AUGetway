@@ -10,22 +10,38 @@ function visitorAddress(request: NextRequest): string {
   return forwarded ?? "";
 }
 
-function isDeskPage(pathname: string): boolean {
-  return pathname === "/au" || pathname === "/au-getway" || pathname === "/admin" || pathname.startsWith("/admin/");
-}
-
-export function middleware(request: NextRequest) {
-  if (!isDeskPage(request.nextUrl.pathname)) return NextResponse.next();
-  const address = visitorAddress(request);
-  // Local next dev has no nginx, so there is no visitor address. A live request always has one.
-  if (!address && process.env.NODE_ENV !== "production") return NextResponse.next();
-  if (isOfficeNetwork(address) || isLocalNetwork(address)) return NextResponse.next();
-  return new NextResponse("This network is not allowed to open the admin.", {
+function refused() {
+  return new NextResponse("This network is not allowed.", {
     status: 403,
     headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
+/** The office block is decided here. Any extra address saved on the desk is asked of the API. */
+async function savedAddressAllowed(address: string) {
+  try {
+    const response = await fetch("http://127.0.0.1:4100/api/network/gate", {
+      headers: { "x-visitor-ip": address },
+      cache: "no-store",
+      signal: AbortSignal.timeout(2000),
+    });
+    return response.status === 204;
+  } catch {
+    return false;
+  }
+}
+
+export async function middleware(request: NextRequest) {
+  const address = visitorAddress(request);
+  // Local next dev has no nginx, so there is no visitor address. A live request always has one.
+  if (!address) return process.env.NODE_ENV === "production" ? refused() : NextResponse.next();
+  if (isOfficeNetwork(address) || isLocalNetwork(address)) return NextResponse.next();
+  if (await savedAddressAllowed(address)) return NextResponse.next();
+  return refused();
+}
+
 export const config = {
-  matcher: ["/au", "/au-getway", "/admin", "/admin/:path*"],
+  // Customer payment pages, wallet icons, and the files those pages need stay open.
+  // Everything else, including the front page, opens only from an allowed address.
+  matcher: ["/((?!pay(?:/|$)|l(?:/|$)|bill(?:/|$)|gateways(?:/|$)|_next/|favicon.ico|icon(?:\\.|$)).*)"],
 };

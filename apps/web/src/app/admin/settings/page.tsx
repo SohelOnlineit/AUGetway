@@ -226,7 +226,7 @@ export default function SettingsPage() {
   const hit = (text: string) => text.toLowerCase().includes(needle);
   const visible = boards.filter((menu) => hit(`${menu.title} ${menu.description} ${menu.fields.map((field) => field.label).join(" ")}`));
   const open = boards.find((menu) => menu.id === openId) ?? null;
-  const showAllow = hit("Allowed addresses Networks that may send bKash portal payments");
+  const showAllow = hit("Allowed addresses Networks that may open this website and send bKash portal payments");
 
   async function openMenu(id: string) {
     if (!settings) return;
@@ -341,7 +341,7 @@ export default function SettingsPage() {
             <span className="set-ico globe"><Icon name="globe" /></span>
             <span>
               <strong>Allowed addresses</strong>
-              <p>Networks that may send bKash portal payments.</p>
+              <p>Networks that may open this website and send bKash portal payments.</p>
             </span>
             <em>{allow.length + 1}</em>
           </button>
@@ -377,7 +377,7 @@ export default function SettingsPage() {
           <form className="modal set-sheet" onClick={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); void writeAllow([...allow, ipDraft.trim()]); }}>
             <div>
               <h2>Allowed addresses</h2>
-              <p className="set-sheet-lead">The office network 103.114.38.0/24 is always allowed. Add any other address or block.</p>
+              <p className="set-sheet-lead">The office network 103.114.38.0/24 is always allowed. Any other address here may open this website. A customer paying a checkout does not need to be on this list.</p>
             </div>
             <p className="muted">This desk is open from <span className="token">{visitor || "unknown"}</span></p>
             <ul className="set-ips">

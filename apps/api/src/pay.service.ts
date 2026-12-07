@@ -22,6 +22,7 @@ import { browserHttpUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
 import { PrismaService } from "./prisma.service";
+import { forgetSavedAllow } from "./site-gate";
 import { reportBounds } from "./report-bounds";
 import { assertLoginOpen, clearLoginFailure, noteLoginFailure, paddingHash, sessionStamp } from "./session";
 
@@ -2647,6 +2648,7 @@ export class PayService implements OnModuleInit {
     const prefs = cleanPrefs(current?.prefs);
     if (allow.length) prefs.portalAllow = allow.join(",");
     else delete prefs.portalAllow;
+    forgetSavedAllow();
     if (!current) {
       await this.prisma.brandSetting.create({ data: { ownerId, brandName: "AU-Getway", prefs } });
       return;

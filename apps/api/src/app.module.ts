@@ -7,6 +7,7 @@ import { BackupService } from "./backup.service";
 import { DeskGuard } from "./desk.guard";
 import { DomainsController } from "./domains.controller";
 import { SiteDomainService } from "./site-domain.service";
+import { NetworkGateController } from "./network.controller";
 import { PrismaService } from "./prisma.service";
 import { PayController } from "./pay.controller";
 import { PayService } from "./pay.service";
@@ -43,7 +44,7 @@ function jwtSecret() {
       verifyOptions: { algorithms: ["HS256"] },
     }),
   ],
-  controllers: [PayController, BackupController, TurnstileController, TwoFactorController, DomainsController],
+  controllers: [PayController, BackupController, TurnstileController, TwoFactorController, DomainsController, NetworkGateController],
   providers: [
     PrismaService,
     PayService,

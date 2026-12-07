@@ -6,11 +6,10 @@ import { json, urlencoded, type NextFunction, type Request, type Response } from
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { needsPictureBody, pictureBodyLimit, smallBodyLimit } from "./body-limit";
-import { wantsHandset } from "./desk-device";
-import { isLoopback } from "./limits";
-import { isOfficeNetwork } from "./office-network";
+import { PrismaService } from "./prisma.service";
 import { clientAddress } from "./rate-limit";
 import { describeRequest, pickHostHeader, runWithRequest } from "./request-context";
+import { customerApiPath, networkMayEnter } from "./site-gate";
 import { SiteDomainService } from "./site-domain.service";
 
 async function bootstrap() {
@@ -30,24 +29,24 @@ async function bootstrap() {
     (needsPictureBody(request.method, request.path) ? pictureJson : smallJson)(request, response, next),
   );
   app.use(urlencoded({ extended: true, limit: "100kb" }));
-  // The admin desk opens only from 103.114.38.0/24. Payment pages, shops and the phone app stay open
-  // from every network. A browser sign-in is the desk; the payment app names itself and is not.
-  app.use((request: Request, response: Response, next: NextFunction) => {
-    const address = clientAddress(request);
-    if (!address || isLoopback(address) || isOfficeNetwork(address)) {
+  // A customer paying, a shop using its key, and the phone app stay open. The front page, sign-in,
+  // and the desk open only from the office block or an address saved under Allowed addresses.
+  const prisma = app.get(PrismaService);
+  app.use(async (request: Request, response: Response, next: NextFunction) => {
+    const path = request.originalUrl || request.url || "/";
+    if (customerApiPath(path)) {
       next();
       return;
     }
-    const path = (request.originalUrl.split("?")[0] ?? "").replace(/\/+$/, "") || "/";
-    const desk = path === "/api/auth/me" || path === "/api/auth/account" || path.startsWith("/api/auth/2fa") || path.startsWith("/api/desk/");
-    const body = request.body as { client?: unknown } | undefined;
-    const client = typeof body?.client === "string" ? body.client : undefined;
-    const browserLogin = path === "/api/auth/login" && !wantsHandset(request.header("sec-fetch-site"), client, request.header("user-agent"));
-    if (!desk && !browserLogin) {
-      next();
-      return;
+    try {
+      if (await networkMayEnter(prisma, clientAddress(request))) {
+        next();
+        return;
+      }
+    } catch {
+      // A failure here keeps the desk closed. Customer payment paths already returned above.
     }
-    response.status(403).json({ message: "This network is not allowed to open the admin." });
+    response.status(403).json({ message: "This network is not allowed." });
   });
   const config = app.get(ConfigService);
 
