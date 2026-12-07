@@ -98,6 +98,16 @@ const cards: { id: string; title: string; description: string; icon: string; fie
     ],
   },
   {
+    id: "verify",
+    title: "Verification",
+    description: "Choose the mobile app, the bKash portal, or both",
+    icon: "gear",
+    fields: [
+      { key: "verifySms", label: "Verify with the mobile app SMS", kind: "check", fallback: "1", hint: "On: a payment SMS from the phone can approve an order. Off: those messages are kept but do not verify." },
+      { key: "verifyPortal", label: "Verify with the bKash portal", kind: "check", fallback: "1", hint: "On: a payment read by the bKash extension can approve an order. Off: portal payments do not verify." },
+    ],
+  },
+  {
     id: "balance",
     title: "Realtime balance",
     description: "Turn the wallet balance check on or off for bKash, Nagad, Rocket, and Upay",
@@ -296,7 +306,7 @@ export default function SettingsPage() {
                 {field.kind === "check" ? (
                   <input
                     type="checkbox"
-                    checked={(draft[field.key] ?? "0") === "1"}
+                    checked={(draft[field.key] ?? field.fallback ?? "0") === "1"}
                     onChange={(event) => setDraft({ ...draft, [field.key]: event.target.checked ? "1" : "0" })}
                   />
                 ) : null}

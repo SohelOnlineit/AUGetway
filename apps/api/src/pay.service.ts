@@ -429,6 +429,8 @@ const PREF_KEYS = new Set([
   "faqContent",
   "smsHandsetId",
   "balanceCheck",
+  "verifySms",
+  "verifyPortal",
   "portalAllow",
   "metaTitle",
   "metaDescription",
@@ -2293,11 +2295,12 @@ export class PayService implements OnModuleInit {
     await this.reserveReference(row.ownerId, row.id, providerRef);
     const verifyBy = "transaction_id";
     const service = walletService(row.method?.label ?? "");
-    const notices = await this.prisma.inboxNotice.findMany({
+    const sources = await this.verifySources(row.ownerId);
+    const notices = (await this.prisma.inboxNotice.findMany({
       where: { handset: { ownerId: row.ownerId }, checkoutId: null },
       orderBy: { createdAt: "desc" },
       take: 40,
-    });
+    })).filter((notice) => this.sourceDecides(notice.source, sources));
     const under = Number(row.method?.underTolerance ?? 0);
     const over = Number(row.method?.overTolerance ?? 0);
     const expected = Number(row.payable);
@@ -2328,7 +2331,7 @@ export class PayService implements OnModuleInit {
     );
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
-      if (service === "bkash") await this.notePortalWant(row.ownerId, providerRef);
+      if (service === "bkash" && sources.portal) await this.notePortalWant(row.ownerId, providerRef);
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
         data: { proofTries: { increment: 1 } },
@@ -2775,7 +2778,7 @@ export class PayService implements OnModuleInit {
           },
         });
         saved += 1;
-        const hit = await this.matchOwner(key.ownerId, body, row.id, "bKash");
+        const hit = await this.matchOwner(key.ownerId, body, row.id, "bKash", "bkash_portal");
         if (hit) matched += 1;
       } catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
@@ -3190,7 +3193,19 @@ export class PayService implements OnModuleInit {
     return { ok: true as const, status: "pending" as const, balanceCents: input.balanceCents };
   }
 
-  private async matchOwner(ownerId: string, body: string, noticeId?: string, sender = "") {
+  private async verifySources(ownerId: string) {
+    const row = await this.prisma.brandSetting.findUnique({ where: { ownerId }, select: { prefs: true } });
+    const prefs = cleanPrefs(row?.prefs);
+    return { sms: prefs.verifySms !== "0", portal: prefs.verifyPortal !== "0" };
+  }
+
+  /** A missing switch stays on, so the desk keeps verifying until an admin turns one source off. */
+  private sourceDecides(source: string | null | undefined, flags: { sms: boolean; portal: boolean }) {
+    return source === "bkash_portal" ? flags.portal : flags.sms;
+  }
+
+  private async matchOwner(ownerId: string, body: string, noticeId?: string, sender = "", source = "sms") {
+    if (!(await this.sourceDecides(source, await this.verifySources(ownerId)))) return null;
     if (!isPaymentSender(sender) || isOtpMessage(body) || looksLikeDebit(body) || !isCreditMessage(body)) return null;
     const paidAmount = parsePaidAmount(body);
     const smsRef = readTrxId(body);

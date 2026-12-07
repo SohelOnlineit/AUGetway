@@ -79,6 +79,13 @@ const sections: { title: string; fields: Field[] }[] = [
     ],
   },
   {
+    title: "Verification",
+    fields: [
+      { key: "verifySms", label: "Verify with the mobile app SMS", kind: "check", fallback: "1", hint: "On: a payment SMS from the phone can approve an order. Off: those messages stay saved but do not verify." },
+      { key: "verifyPortal", label: "Verify with the bKash portal", kind: "check", fallback: "1", hint: "On: a payment from the bKash extension can approve an order. Off: portal payments do not verify." },
+    ],
+  },
+  {
     title: "Realtime balance",
     fields: [
       { key: "balanceCheck", label: "Require the SMS balance to match the saved balance plus the payment", kind: "check", fallback: "1" },
@@ -141,6 +148,8 @@ export default function WebsiteSettingsPage() {
           currency: row.currency,
           checkoutNote: row.checkoutNote,
           balanceCheck: row.prefs.balanceCheck === "0" ? "0" : "1",
+          verifySms: row.prefs.verifySms === "0" ? "0" : "1",
+          verifyPortal: row.prefs.verifyPortal === "0" ? "0" : "1",
         });
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load website settings"));
