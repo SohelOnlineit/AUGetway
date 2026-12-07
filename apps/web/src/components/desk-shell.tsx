@@ -17,6 +17,7 @@ const main = [
   ["Transactions", "/admin/transactions", "swap"],
   ["Financial & Transaction Reports", "/admin/reports", "chart"],
   ["Brand & System Settings", "/admin/settings", "sliders"],
+  ["Website Settings", "/admin/website", "sliders"],
   ["Website Domains", "/admin/domains", "globe"],
   ["Database Backup", "/admin/backups", "archive"],
 ] as const;
@@ -370,7 +371,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
       <button className="nav-shade" type="button" aria-label="Close menu" onClick={() => setNavOpen(false)} />
       <aside className="rail">
         <nav className="rail-box">
-        {main.filter(([, href]) => user?.role === "owner" || !["/admin/gateways", "/admin/settings", "/admin/domains", "/admin/backups"].includes(href)).map(([label, href, icon]) => (
+        {main.filter(([, href]) => user?.role === "owner" || !["/admin/gateways", "/admin/settings", "/admin/website", "/admin/domains", "/admin/backups"].includes(href)).map(([label, href, icon]) => (
           <Link key={href} href={href} onClick={() => setNavOpen(false)} className={isActive(pathname, href) ? `nav-tone nav-tone--${icon} active` : `nav-tone nav-tone--${icon}`}>
             <span className="nav-icon"><Icon name={icon} /></span>
             <span className="nav-label">{label}</span>
