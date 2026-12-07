@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { customerApiPath } from "./customer-path.ts";
+import { customerApiPath, requestPath } from "./customer-path.ts";
 
 test("a customer checkout and the shop key stay open", () => {
   assert.equal(customerApiPath("/api/public/pay/abc"), true);
@@ -16,6 +16,14 @@ test("a customer checkout and the shop key stay open", () => {
   assert.equal(customerApiPath("/api/security/turnstile"), true);
   assert.equal(customerApiPath("/api/portal/bkash"), true);
   assert.equal(customerApiPath("/api/portal/bkash/wants"), true);
+});
+
+test("a dotted or encoded path cannot pretend to be a customer payment", () => {
+  assert.equal(requestPath("/api/public/../desk/settings"), "/api/desk/settings");
+  assert.equal(customerApiPath("/api/public/../desk/settings"), false);
+  assert.equal(customerApiPath("/api/public/%2e%2e/desk/settings"), false);
+  assert.equal(customerApiPath("/api/public/%252e%252e/auth/login"), false);
+  assert.equal(customerApiPath("/api/public/pay/abc"), true);
 });
 
 test("the desk, the homepage data, and sign-in are not a customer payment", () => {

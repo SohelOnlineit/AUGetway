@@ -31,7 +31,16 @@ async function savedAddressAllowed(address: string) {
   }
 }
 
+function isCustomerPage(pathname: string) {
+  if (pathname.includes("..") || pathname.includes("\\")) return false;
+  return pathname === "/pay" || pathname.startsWith("/pay/")
+    || pathname === "/l" || pathname.startsWith("/l/")
+    || pathname === "/bill" || pathname.startsWith("/bill/")
+    || pathname.startsWith("/gateways/");
+}
+
 export async function middleware(request: NextRequest) {
+  if (isCustomerPage(request.nextUrl.pathname)) return NextResponse.next();
   const address = visitorAddress(request);
   // Local next dev has no nginx, so there is no visitor address. A live request always has one.
   if (!address) return process.env.NODE_ENV === "production" ? refused() : NextResponse.next();
@@ -41,7 +50,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Customer payment pages, wallet icons, and the files those pages need stay open.
-  // Everything else, including the front page, opens only from an allowed address.
-  matcher: ["/((?!pay(?:/|$)|l(?:/|$)|bill(?:/|$)|gateways(?:/|$)|_next/|favicon.ico|icon(?:\\.|$)).*)"],
+  // Static files stay out of this check. Payment pages are allowed inside the function,
+  // after a path like /pay/../admin has been refused.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

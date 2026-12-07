@@ -93,7 +93,9 @@ export class SiteDomainService {
    */
   async originForRequest(): Promise<string> {
     const row = await this.current();
-    return customerPayOrigin(currentRequest(), row?.host ?? "");
+    // An unregistered Host header must not choose the payment link. Otherwise a caller can point the customer at another site.
+    if (!row?.host) return "";
+    return customerPayOrigin(currentRequest(), row.host);
   }
 
   /** True for a browser page on one of the registered addresses (used for CORS). */

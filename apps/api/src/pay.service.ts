@@ -1130,19 +1130,30 @@ export class PayService implements OnModuleInit {
     if (row.status === "paid") return this.publicPay(id);
     const ref = normalizeTrxRef(providerRef ?? "");
     if ((providerRef ?? "").trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
-    const nextRef = ref || row.providerRef;
-    if (status === "paid" && nextRef && await this.trxTaken(ownerId, nextRef, row.id)) {
-      throw new BadRequestException("This Transaction ID is already used on another order.");
+    if (status !== "paid") {
+      const updated = await this.prisma.checkout.update({
+        where: { id: row.id },
+        data: { status },
+        include: { method: true },
+      });
+      this.notifyGateway(updated);
+      return this.checkoutCard(updated, false);
     }
-    const updated = await this.prisma.checkout.update({
-      where: { id: row.id },
-      data: { status, ...(ref ? { providerRef: ref } : {}) },
-      include: { method: true },
+    const nextRef = ref || row.providerRef || "";
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (nextRef) await this.lockKey(tx, `${ownerId}:${nextRef}`);
+      if (nextRef && await this.trxHeldByOther(tx, ownerId, nextRef, row.id)) {
+        throw new BadRequestException("This Transaction ID is already used on another order.");
+      }
+      const saved = await tx.checkout.updateMany({
+        where: { id: row.id, status: { not: "paid" } },
+        data: { status: "paid", ...(ref ? { providerRef: ref } : {}) },
+      });
+      if (saved.count !== 1) throw new BadRequestException("This checkout can no longer be changed");
+      if (nextRef) await tx.spentTrx.createMany({ data: [{ ownerId, trxId: nextRef }], skipDuplicates: true });
+      if (row.billId) await tx.bill.update({ where: { id: row.billId }, data: { status: "paid" } });
+      return tx.checkout.findUniqueOrThrow({ where: { id: row.id }, include: { method: true } });
     });
-    if (status === "paid" && nextRef) await this.keepTrx(ownerId, nextRef);
-    if (status === "paid" && updated.billId) {
-      await this.prisma.bill.update({ where: { id: updated.billId }, data: { status: "paid" } });
-    }
     this.notifyGateway(updated);
     return this.checkoutCard(updated, false);
   }
@@ -1162,24 +1173,34 @@ export class PayService implements OnModuleInit {
     }
     const ref = normalizeTrxRef(input.providerRef ?? "");
     if ((input.providerRef ?? "").trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
-    if (ref && await this.trxTaken(ownerId, ref, row.id)) {
-      throw new BadRequestException("This Transaction ID is already used on another order.");
-    }
+    // A paid order keeps the transaction id that approved it. Clearing the box must not free that id.
+    const keptRef = ref || (row.status === "paid" ? row.providerRef : null);
     const openSlot = row.status === "open" && Number(row.amount) === Number(row.payable);
     const changingAmount = openSlot && input.amount != null && Math.abs(input.amount - Number(row.amount)) > 0.001;
     // A staff account that can lower the amount could match a customer's order to a small payment of their own.
     if (changingAmount && !allowAmount) throw new ForbiddenException("Only the main admin can change the amount");
-    const updated = await this.prisma.checkout.update({
-      where: { id: row.id },
-      data: {
-        reference,
-        payerAccount: payer || null,
-        providerRef: ref || null,
-        ...(changingAmount ? { amount: input.amount, payable: input.amount } : {}),
-      },
-      include: { method: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (ref) {
+        await this.lockKey(tx, `${ownerId}:${ref}`);
+        if (await this.trxHeldByOther(tx, ownerId, ref, row.id)) {
+          throw new BadRequestException("This Transaction ID is already used on another order.");
+        }
+      }
+      const saved = await tx.checkout.update({
+        where: { id: row.id },
+        data: {
+          reference,
+          payerAccount: payer || null,
+          providerRef: keptRef,
+          ...(changingAmount ? { amount: input.amount, payable: input.amount } : {}),
+        },
+        include: { method: true },
+      });
+      if (ref && saved.status === "paid") {
+        await tx.spentTrx.createMany({ data: [{ ownerId, trxId: ref }], skipDuplicates: true });
+      }
+      return saved;
     });
-    if (ref && updated.status === "paid") await this.keepTrx(ownerId, ref);
     return this.checkoutCard(updated, false);
   }
 
@@ -3476,6 +3497,42 @@ export class PayService implements OnModuleInit {
 
   private async lockKey(tx: { $executeRaw: PrismaService["$executeRaw"] }, key: string) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(CAST(${key} AS text)))`;
+  }
+
+  private async trxHeldByOther(
+    tx: {
+      checkout: PrismaService["checkout"];
+      spentTrx: PrismaService["spentTrx"];
+      inboxNotice: PrismaService["inboxNotice"];
+    },
+    ownerId: string,
+    trxId: string,
+    exceptCheckoutId: string,
+  ) {
+    const id = trxId.trim().toUpperCase();
+    if (!id) return false;
+    const mine = await tx.checkout.findFirst({
+      where: { id: exceptCheckoutId, ownerId, providerRef: { equals: id, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (mine) return false;
+    const spent = await tx.spentTrx.findUnique({ where: { ownerId_trxId: { ownerId, trxId: id } } });
+    if (spent) return true;
+    const other = await tx.checkout.findFirst({
+      where: {
+        ownerId,
+        status: { in: ["waiting", "pending", "paid"] },
+        providerRef: { equals: id, mode: "insensitive" },
+        id: { not: exceptCheckoutId },
+      },
+      select: { id: true },
+    });
+    if (other) return true;
+    const linked = await tx.inboxNotice.findFirst({
+      where: { handset: { ownerId }, receivedKey: { equals: id, mode: "insensitive" }, checkoutId: { not: null } },
+      select: { checkoutId: true },
+    });
+    return Boolean(linked?.checkoutId && linked.checkoutId !== exceptCheckoutId);
   }
 
   private async trxTaken(ownerId: string, trxId: string, exceptCheckoutId?: string) {
