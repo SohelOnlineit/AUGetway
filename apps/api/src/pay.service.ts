@@ -17,7 +17,7 @@ import { TwoFactorService } from "./two-factor.service";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
-import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
+import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
 import { browserHttpUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
@@ -2600,8 +2600,8 @@ export class PayService implements OnModuleInit {
   async savePortalAllow(ownerId: string, addresses: string[]) {
     const allow: string[] = [];
     for (const raw of addresses) {
-      const ip = portalIp(raw);
-      if (!ip) throw new BadRequestException("Enter a real IP address, such as 203.0.113.10");
+      const ip = portalRule(raw);
+      if (!ip) throw new BadRequestException("Enter an IP address or a block, such as 203.0.113.10 or 103.114.38.0/24");
       if (!allow.includes(ip)) allow.push(ip);
     }
     if (allow.length > 20) throw new BadRequestException("You can allow up to 20 addresses");
@@ -2614,7 +2614,7 @@ export class PayService implements OnModuleInit {
     const raw = cleanPrefs(row?.prefs).portalAllow ?? "";
     const allow: string[] = [];
     for (const part of raw.split(/[\s,]+/)) {
-      const ip = portalIp(part);
+      const ip = portalRule(part);
       if (ip && !allow.includes(ip)) allow.push(ip);
     }
     return allow;

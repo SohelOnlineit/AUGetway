@@ -105,6 +105,8 @@ test("only a listed address may send portal payments", () => {
   assert.equal(portalIpAllowed("103.114.38.10", []), true);
   assert.equal(portalIpAllowed("::ffff:103.114.38.211", []), true);
   assert.equal(portalIpAllowed("103.114.39.1", []), false);
+  assert.equal(portalIpAllowed("203.0.113.10", ["203.0.113.0/24"]), true);
+  assert.equal(portalIpAllowed("203.0.114.10", ["203.0.113.0/24"]), false);
 });
 
 test("a row with no type is kept when it is not a failed status", () => {

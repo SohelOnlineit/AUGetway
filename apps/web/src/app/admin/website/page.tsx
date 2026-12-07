@@ -124,6 +124,11 @@ export default function WebsiteSettingsPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [pending, setPending] = useState(false);
+  const [allow, setAllow] = useState<string[]>([]);
+  const [visitor, setVisitor] = useState("");
+  const [ipDraft, setIpDraft] = useState("");
+  const [ipError, setIpError] = useState("");
+  const [ipBusy, setIpBusy] = useState(false);
 
   useEffect(() => {
     api<Settings>("/desk/settings")
@@ -139,7 +144,31 @@ export default function WebsiteSettingsPage() {
         });
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load website settings"));
+    api<{ allow: string[]; visitor: string }>("/desk/portal/bkash")
+      .then((row) => {
+        setAllow(row.allow ?? []);
+        setVisitor(row.visitor ?? "");
+      })
+      .catch(() => undefined);
   }, []);
+
+  async function writeAllow(next: string[]) {
+    if (ipBusy) return;
+    setIpBusy(true);
+    setIpError("");
+    try {
+      const savedList = await api<{ allow: string[] }>("/desk/portal/bkash/allow", {
+        method: "POST",
+        body: JSON.stringify({ addresses: next }),
+      });
+      setAllow(savedList.allow);
+      setIpDraft("");
+    } catch (cause) {
+      setIpError(cause instanceof Error ? cause.message : "Could not save the address list");
+    } finally {
+      setIpBusy(false);
+    }
+  }
 
   function setField(key: string, value: string) {
     setSaved("");
@@ -192,6 +221,31 @@ export default function WebsiteSettingsPage() {
       </header>
       {error ? <p className="error">{error}</p> : null}
       {saved ? <p className="muted">{saved}</p> : null}
+      <section className="int-card" style={{ display: "grid", gap: 12, marginBottom: 16 }}>
+        <h3 style={{ margin: 0 }}>Allowed addresses and IP whitelist</h3>
+        <p className="muted">The office block 103.114.38.0/24 is always allowed. Add or remove any other IP address or block. The bKash extension can send payments only from these networks.</p>
+        <p>This desk is open from <span className="token">{visitor || "unknown"}</span></p>
+        {visitor ? (
+          <button className="mgw-new" type="button" disabled={ipBusy || allow.includes(visitor)} onClick={() => void writeAllow([...allow, visitor])}>
+            {allow.includes(visitor) ? "This address is allowed" : "Allow this address"}
+          </button>
+        ) : null}
+        <ul>
+          <li><span className="token">103.114.38.0/24</span> Always allowed</li>
+          {allow.map((ip) => (
+            <li key={ip}>
+              <span className="token">{ip}</span>{" "}
+              <button type="button" disabled={ipBusy} onClick={() => void writeAllow(allow.filter((item) => item !== ip))}>Remove</button>
+            </li>
+          ))}
+        </ul>
+        <label className="field">
+          <span>Add an IP address or block</span>
+          <input value={ipDraft} onChange={(event) => setIpDraft(event.target.value)} placeholder="203.0.113.10 or 103.114.38.0/24" autoComplete="off" spellCheck={false} />
+        </label>
+        <button className="mgw-new" type="button" disabled={ipBusy || !ipDraft.trim()} onClick={() => void writeAllow([...allow, ipDraft.trim()])}>Add address</button>
+        {ipError ? <p className="error">{ipError}</p> : null}
+      </section>
       {sections.map((section) => (
         <section key={section.title} className="int-card" style={{ display: "grid", gap: 12, marginBottom: 16 }}>
           <h3 style={{ margin: 0 }}>{section.title}</h3>

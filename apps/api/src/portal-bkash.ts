@@ -154,12 +154,53 @@ function isOfficeBlock(ip: string) {
   return octets[0] === 103 && octets[1] === 114 && octets[2] === 38 && octets.every((octet) => octet <= 255);
 }
 
+/** One address, or an IPv4 block such as 103.114.38.0/24. Anything else is refused. */
+export function portalRule(raw: string): string {
+  const text = raw.trim();
+  const slash = text.indexOf("/");
+  if (slash === -1) return portalIp(text);
+  const ip = portalIp(text.slice(0, slash));
+  const bitsText = text.slice(slash + 1);
+  if (!ip || ip.includes(":") || !/^\d{1,2}$/.test(bitsText)) return "";
+  const bits = Number(bitsText);
+  if (bits > 32) return "";
+  return `${ip}/${bits}`;
+}
+
+function ipv4InCidr(ip: string, cidr: string): boolean {
+  const [base, bitsText] = cidr.split("/");
+  const bits = Number(bitsText);
+  const address = ipv4Number(ip);
+  const network = ipv4Number(base);
+  if (address === null || network === null || bits < 0 || bits > 32) return false;
+  if (bits === 0) return true;
+  const mask = (0xffffffff << (32 - bits)) >>> 0;
+  return (address & mask) === (network & mask);
+}
+
+function ipv4Number(ip: string): number | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    const octet = Number(part);
+    if (!Number.isInteger(octet) || octet < 0 || octet > 255) return null;
+    value = ((value << 8) + octet) >>> 0;
+  }
+  return value;
+}
+
 export function portalIpAllowed(client: string, allow: string[]) {
   const seen = portalIp(client);
   if (!seen) return false;
   // The office block may send portal payments without being typed on the bKash Portal page.
   if (isOfficeBlock(seen)) return true;
-  return allow.some((item) => portalIp(item) === seen);
+  return allow.some((item) => {
+    const rule = portalRule(item);
+    if (!rule) return false;
+    if (rule.includes("/")) return !seen.includes(":") && ipv4InCidr(seen, rule);
+    return rule === seen;
+  });
 }
 
 /** The same shape the SMS matcher already understands: received, amount, TrxID, and the payer number. */
