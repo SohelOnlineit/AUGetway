@@ -17,9 +17,10 @@ export type PortalPayment = {
   at: string;
 };
 
-const DEBIT = ["refund", "revers", "cash out", "cashout", "settlement", "b2b", "debit", "payout", "withdraw", "send money"];
+const DEBIT = ["refund", "revers", "cash out", "cashout", "settlement", "b2b", "debit", "payout", "withdraw", "send money", "fee", "charge", "commission"];
 const CREDIT = ["payment", "collection", "cash in", "cashin", "merchant", "received", "credit", "sale"];
-const BAD_STATUS = ["fail", "unsuccess", "revers", "cancel", "hold", "declin", "reject", "pending", "process"];
+const BAD_STATUS = ["fail", "unsuccess", "incomplete", "revers", "cancel", "hold", "declin", "reject", "pending", "process"];
+const SUCCESS = ["success", "complete", "settl", "approv", "done", "paid"];
 
 function money(value: string) {
   const amount = Number(value.replace(/,/g, "").replace(/[^0-9.]/g, ""));
@@ -42,10 +43,11 @@ function allowsMovement(type: string, status: string) {
   const kind = type.toLowerCase();
   const state = status.toLowerCase();
   if (BAD_STATUS.some((word) => state.includes(word))) return false;
-  if (kind && DEBIT.some((word) => kind.includes(word))) return false;
+  if (DEBIT.some((word) => kind.includes(word))) return false;
+  // The merchant table often has an amount and a transaction id, with the type or the status left blank.
   if (!kind || !state) return true;
   if (CREDIT.some((word) => kind.includes(word))) return true;
-  return ["success", "complete", "settl", "approv", "done", "paid"].some((word) => state.includes(word));
+  return SUCCESS.some((word) => state.includes(word));
 }
 
 /**

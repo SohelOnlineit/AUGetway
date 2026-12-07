@@ -2560,6 +2560,12 @@ export class PayService implements OnModuleInit {
     return handset;
   }
 
+  private async dropUnclaimedPortal(ownerId: string) {
+    const handset = await this.prisma.handset.findUnique({ where: { uid: this.portalUid(ownerId) }, select: { id: true } });
+    if (!handset) return;
+    await this.prisma.inboxNotice.deleteMany({ where: { handsetId: handset.id, source: "bkash_portal", checkoutId: null } });
+  }
+
   private portalUid(ownerId: string) {
     return `bkash-portal:${ownerId}`;
   }
@@ -2649,6 +2655,7 @@ export class PayService implements OnModuleInit {
   }
 
   async issuePortalKey(ownerId: string) {
+    await this.dropUnclaimedPortal(ownerId);
     await this.prisma.merchantKey.updateMany({
       where: { ownerId, keyType: "portal", active: true },
       data: { active: false },
@@ -2769,6 +2776,10 @@ export class PayService implements OnModuleInit {
     const wire = portalWirePayments(input.payments);
     const key = await this.authorizePortal(proof, portalCanonical(ts, nonce, wire), address);
     const handset = await this.portalHandset(key.ownerId);
+    const prefs = await this.verifyPrefs(key.ownerId);
+    if (prefs.verifyPortal === "0") {
+      return { ok: true as const, saved: 0, duplicate: 0, matched: 0, skipped: wire.length };
+    }
     let saved = 0;
     let duplicate = 0;
     let matched = 0;

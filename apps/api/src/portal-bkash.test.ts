@@ -63,6 +63,9 @@ test("refunds, failed rows, and amounts that are not money are ignored", () => {
   assert.equal(accept({ trxId: "ABC", amount: "20.00" }), null);
   assert.equal(accept({ trxId: "8N70O2M4RB", amount: "0" }), null);
   assert.equal(accept({ trxId: "8N70O2M4RB", amount: "nope" }), null);
+  assert.equal(accept({ trxId: "8N70O2M4RB", amount: "20.00", type: "Fee", status: "Completed" }), null);
+  assert.equal(accept({ trxId: "8N70O2M4RB", amount: "20.00", type: "Send Money", status: "" }), null);
+  assert.equal(accept({ trxId: "8N70O2M4RB", amount: "20.00", type: "Payment", status: "Incomplete" }), null);
 });
 
 test("a completed row is kept even when the portal uses its own type name", () => {
