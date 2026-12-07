@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 
 type Settings = {
@@ -141,6 +142,15 @@ const cards: { id: string; title: string; description: string; icon: string; fie
 
 const coreKeys = new Set(["brandName", "supportEmail", "currency", "checkoutNote"]);
 
+const options = cards.flatMap((card) => card.fields.map((field) => ({ ...field, group: card.title, icon: card.icon })));
+
+const shortcuts: { href: string; title: string; text: string; icon: string }[] = [
+  { href: "/admin/security", title: "Security", text: "Turnstile, sign-in, and monitoring.", icon: "shield" },
+  { href: "/admin/backups", title: "Backup", text: "Save the database on this server.", icon: "archive" },
+  { href: "/admin/admins", title: "Roles & permissions", text: "Choose what each role can open in the admin.", icon: "key" },
+  { href: "/admin/website", title: "Allowed addresses", text: "Add or remove an IP address or block.", icon: "globe" },
+];
+
 function Icon({ name }: { name: string }) {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   if (name === "gear") return <svg width="18" height="18" viewBox="0 0 24 24"><circle {...common} cx="12" cy="12" r="3" /><path {...common} d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /></svg>;
@@ -151,6 +161,10 @@ function Icon({ name }: { name: string }) {
   if (name === "swatch") return <svg width="18" height="18" viewBox="0 0 24 24"><path {...common} d="M12 3a9 9 0 0 0 0 18h2a2 2 0 0 0 2-2 2 2 0 0 1 2-2h1a2 2 0 0 0 2-2 9 9 0 0 0-9-12z" /><circle cx="7.5" cy="10" r="1" fill="currentColor" /><circle cx="10" cy="7" r="1" fill="currentColor" /><circle cx="14" cy="7" r="1" fill="currentColor" /></svg>;
   if (name === "help") return <svg width="18" height="18" viewBox="0 0 24 24"><circle {...common} cx="12" cy="12" r="9" /><path {...common} d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1.5 1-1.5 1.9V14" /><path {...common} d="M12 17h.01" /></svg>;
   if (name === "search") return <svg width="18" height="18" viewBox="0 0 24 24"><circle {...common} cx="11" cy="11" r="6" /><path {...common} d="m20 20-3.5-3.5" /></svg>;
+  if (name === "shield") return <svg width="18" height="18" viewBox="0 0 24 24"><path {...common} d="M12 3.5 19 6.2v5.3c0 4.2-2.8 7.2-7 8.9-4.2-1.7-7-4.7-7-8.9V6.2z" /></svg>;
+  if (name === "archive") return <svg width="18" height="18" viewBox="0 0 24 24"><path {...common} d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 4h18v3H3zM10 12h4" /></svg>;
+  if (name === "key") return <svg width="18" height="18" viewBox="0 0 24 24"><circle {...common} cx="8" cy="14" r="3.2" /><path {...common} d="M11 14h9l-2 2M17 14l2-2" /></svg>;
+  if (name === "globe") return <svg width="18" height="18" viewBox="0 0 24 24"><circle {...common} cx="12" cy="12" r="8" /><path {...common} d="M4 12h16M12 4c2.5 2.8 2.5 13.2 0 16M12 4c-2.5 2.8-2.5 13.2 0 16" /></svg>;
   return <svg width="18" height="18" viewBox="0 0 24 24"><path {...common} d="M5 19V10M12 19V5M19 19v-7" /></svg>;
 }
 
@@ -176,15 +190,15 @@ export default function SettingsPage() {
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load"));
   }, []);
 
-  const visible = cards.filter((card) => `${card.title} ${card.description}`.toLowerCase().includes(query.trim().toLowerCase()));
-  const open = cards.find((card) => card.id === openId) ?? null;
+  const needle = query.trim().toLowerCase();
+  const visible = options.filter((option) => `${option.label} ${option.group}`.toLowerCase().includes(needle));
+  const open = options.find((option) => option.key === openId) ?? null;
 
-  async function openCard(id: string) {
+  async function openOption(key: string) {
     if (!settings) return;
     setError("");
     let current = settings;
-    // The logo pictures are large, so they are loaded only when that card is opened.
-    if (id === "logo" && current.prefs.brandLogo === undefined) {
+    if ((key === "brandLogo" || key === "brandFavicon") && current.prefs.brandLogo === undefined) {
       try {
         current = await api<Settings>("/desk/settings");
         setSettings(current);
@@ -193,7 +207,7 @@ export default function SettingsPage() {
         return;
       }
     }
-    setOpenId(id);
+    setOpenId(key);
     setDraft({ ...current.prefs, brandName: current.brandName, supportEmail: current.supportEmail, currency: current.currency, checkoutNote: current.checkoutNote, balanceCheck: current.prefs.balanceCheck === "0" ? "0" : "1" });
   }
 
@@ -210,11 +224,9 @@ export default function SettingsPage() {
       checkoutNote: settings.checkoutNote,
       prefs,
     };
-    for (const field of open.fields) {
-      const value = draft[field.key] ?? "";
-      if (coreKeys.has(field.key)) next[field.key as "brandName"] = value;
-      else prefs[field.key] = value;
-    }
+    const value = draft[open.key] ?? "";
+    if (coreKeys.has(open.key)) next[open.key as "brandName"] = value;
+    else prefs[open.key] = value;
     try {
       setSettings(await api<Settings>("/desk/settings", { method: "POST", body: JSON.stringify(next) }));
       setOpenId(null);
@@ -239,9 +251,9 @@ export default function SettingsPage() {
           </svg>
         </span>
         <div>
-          <p className="set-crumb">Desk <span>›</span> Settings</p>
-          <h2>All Settings</h2>
-          <p className="muted">Adjust brand, mail, checkout, and alerts from one place.</p>
+          <p className="set-crumb">Settings</p>
+          <h2>General</h2>
+          <p className="muted">Shortcuts to the website settings. Each button opens that option.</p>
         </div>
       </header>
       <label className="set-search">
@@ -249,17 +261,26 @@ export default function SettingsPage() {
         <input value={query} placeholder="Search settings..." aria-label="Search settings" onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="set-grid">
-        {visible.map((card, index) => (
-          <button key={card.id} className="set-card" type="button" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }} onClick={() => openCard(card.id)}>
-            <span className={`set-ico ${card.icon}`}><Icon name={card.icon} /></span>
+        {shortcuts.filter((item) => `${item.title} ${item.text}`.toLowerCase().includes(needle)).map((item) => (
+          <Link key={item.href} href={item.href} className="set-card" style={{ textDecoration: "none" }}>
+            <span className={`set-ico ${item.icon}`}><Icon name={item.icon} /></span>
             <span>
-              <strong>{card.title}</strong>
-              <p>{card.description}</p>
+              <strong>{item.title}</strong>
+              <p>{item.text}</p>
+            </span>
+          </Link>
+        ))}
+        {visible.map((option, index) => (
+          <button key={option.key} className="set-card" type="button" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }} onClick={() => openOption(option.key)}>
+            <span className={`set-ico ${option.icon}`}><Icon name={option.icon} /></span>
+            <span>
+              <strong>{option.label}</strong>
+              <p>{option.group}</p>
             </span>
           </button>
         ))}
       </div>
-      {visible.length === 0 ? (
+      {visible.length === 0 && !shortcuts.some((item) => `${item.title} ${item.text}`.toLowerCase().includes(needle)) ? (
         <div className="set-empty">
           <strong>No settings match</strong>
           <p>Try another word from the card titles.</p>
@@ -268,9 +289,9 @@ export default function SettingsPage() {
       {open ? (
         <div className="modal-back" onClick={() => setOpenId(null)}>
           <form className="modal set-modal" onClick={(event) => event.stopPropagation()} onSubmit={save}>
-            <h2>{open.title}</h2>
-            <p className="muted">{open.description}</p>
-            {open.fields.map((field) => (
+            <h2>{open.label}</h2>
+            <p className="muted">{open.group}</p>
+            {[open].map((field) => (
               <label key={field.key} className={field.kind === "check" ? "set-check" : "field"}>
                 {field.kind === "check" ? (
                   <input
