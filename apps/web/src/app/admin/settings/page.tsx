@@ -158,7 +158,6 @@ const shortcuts: { href: string; title: string; text: string; icon: string }[] =
   { href: "/admin/security", title: "Security", text: "Turnstile, sign-in, and monitoring.", icon: "shield" },
   { href: "/admin/backups", title: "Backup", text: "Save the database on this server.", icon: "archive" },
   { href: "/admin/admins", title: "Roles & permissions", text: "Choose what each role can open in the admin.", icon: "key" },
-  { href: "/admin/website", title: "Allowed addresses", text: "Add or remove an IP address or block.", icon: "globe" },
 ];
 
 function Icon({ name }: { name: string }) {
@@ -193,12 +192,41 @@ export default function SettingsPage() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [allow, setAllow] = useState<string[]>([]);
+  const [visitor, setVisitor] = useState("");
+  const [ipDraft, setIpDraft] = useState("");
+  const [ipError, setIpError] = useState("");
+  const [ipBusy, setIpBusy] = useState(false);
 
   useEffect(() => {
     api<Settings>("/desk/settings")
       .then(setSettings)
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load"));
+    api<{ allow: string[]; visitor: string }>("/desk/portal/bkash")
+      .then((row) => {
+        setAllow(row.allow ?? []);
+        setVisitor(row.visitor ?? "");
+      })
+      .catch(() => undefined);
   }, []);
+
+  async function writeAllow(next: string[]) {
+    if (ipBusy) return;
+    setIpBusy(true);
+    setIpError("");
+    try {
+      const savedList = await api<{ allow: string[] }>("/desk/portal/bkash/allow", {
+        method: "POST",
+        body: JSON.stringify({ addresses: next }),
+      });
+      setAllow(savedList.allow);
+      setIpDraft("");
+    } catch (cause) {
+      setIpError(cause instanceof Error ? cause.message : "Could not save the address list");
+    } finally {
+      setIpBusy(false);
+    }
+  }
 
   const needle = query.trim().toLowerCase();
   const visible = options.filter((option) => `${option.label} ${option.group}`.toLowerCase().includes(needle));
@@ -271,6 +299,15 @@ export default function SettingsPage() {
         <input value={query} placeholder="Search settings..." aria-label="Search settings" onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="set-grid">
+        {`${"Allowed addresses"} ${"Add or remove an IP address or block."}`.toLowerCase().includes(needle) ? (
+          <button className="set-card" type="button" onClick={() => setOpenId("allow")}>
+            <span className="set-ico globe"><Icon name="globe" /></span>
+            <span>
+              <strong>Allowed addresses</strong>
+              <p>Add or remove an IP address or block.</p>
+            </span>
+          </button>
+        ) : null}
         {shortcuts.filter((item) => `${item.title} ${item.text}`.toLowerCase().includes(needle)).map((item) => (
           <Link key={item.href} href={item.href} className="set-card" style={{ textDecoration: "none" }}>
             <span className={`set-ico ${item.icon}`}><Icon name={item.icon} /></span>
@@ -294,6 +331,38 @@ export default function SettingsPage() {
         <div className="set-empty">
           <strong>No settings match</strong>
           <p>Try another word from the card titles.</p>
+        </div>
+      ) : null}
+      {openId === "allow" ? (
+        <div className="modal-back" onClick={() => setOpenId(null)}>
+          <form className="modal set-modal" onClick={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); void writeAllow([...allow, ipDraft.trim()]); }}>
+            <h2>Allowed addresses</h2>
+            <p className="muted">The office block 103.114.38.0/24 is always allowed. Add or remove any other IP address or block.</p>
+            <p>This desk is open from <span className="token">{visitor || "unknown"}</span></p>
+            {visitor ? (
+              <button className="btn" type="button" disabled={ipBusy || allow.includes(visitor)} onClick={() => void writeAllow([...allow, visitor])}>
+                {allow.includes(visitor) ? "This address is allowed" : "Allow this address"}
+              </button>
+            ) : null}
+            <ul>
+              <li><span className="token">103.114.38.0/24</span> Always allowed</li>
+              {allow.map((ip) => (
+                <li key={ip}>
+                  <span className="token">{ip}</span>{" "}
+                  <button type="button" disabled={ipBusy} onClick={() => void writeAllow(allow.filter((item) => item !== ip))}>Remove</button>
+                </li>
+              ))}
+            </ul>
+            <label className="field">
+              <span>Add an IP address or block</span>
+              <input value={ipDraft} onChange={(event) => setIpDraft(event.target.value)} placeholder="203.0.113.10 or 103.114.38.0/24" autoComplete="off" spellCheck={false} />
+            </label>
+            {ipError ? <p className="error">{ipError}</p> : null}
+            <div className="row">
+              <button className="btn" disabled={ipBusy || !ipDraft.trim()} type="submit">Add address</button>
+              <button className="btn btn-quiet" type="button" onClick={() => setOpenId(null)}>Close</button>
+            </div>
+          </form>
         </div>
       ) : null}
       {open ? (
