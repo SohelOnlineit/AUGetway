@@ -242,7 +242,7 @@ export default function SettingsPage() {
       }
     }
     const menu = boards.find((item) => item.id === id);
-    const next = { ...current.prefs, brandName: current.brandName, supportEmail: current.supportEmail, currency: current.currency, checkoutNote: current.checkoutNote };
+    const next: Record<string, string> = { ...current.prefs, brandName: current.brandName, supportEmail: current.supportEmail, currency: current.currency, checkoutNote: current.checkoutNote };
     for (const field of menu?.fields ?? []) {
       if (field.kind !== "check") continue;
       const value = next[field.key];
