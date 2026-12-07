@@ -112,6 +112,7 @@ export default function PayPage() {
   const [card, setCard] = useState<CheckoutCard | null>(null);
   const [error, setError] = useState("");
   const [trxWarn, setTrxWarn] = useState(false);
+  const [checkWarn, setCheckWarn] = useState(false);
   const [pending, setPending] = useState(false);
   const [watchUntil, setWatchUntil] = useState(0);
   const missText = useRef("");
@@ -173,7 +174,7 @@ export default function PayPage() {
 
   useEffect(() => {
     if (!watchUntil) return;
-    if (card?.status === "paid") {
+    if (card?.status === "paid" || card?.status === "pending") {
       setWatchUntil(0);
       setError("");
       return;
@@ -181,7 +182,10 @@ export default function PayPage() {
     const left = watchUntil - Date.now();
     if (left <= 0) {
       setWatchUntil(0);
-      if (card?.status !== "pending" && missText.current) setError(missText.current);
+      if (card?.status !== "pending" && missText.current) {
+        setError(missText.current);
+        setCheckWarn(true);
+      }
       return;
     }
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(left, 250));
@@ -225,6 +229,7 @@ export default function PayPage() {
     setPending(true);
     setError("");
     setTrxWarn(false);
+    setCheckWarn(false);
     missText.current = "";
     setWatchUntil(Date.now() + 30_000);
     try {
@@ -562,8 +567,8 @@ export default function PayPage() {
             .ck-watch-ring circle{fill:none;stroke-width:8}
             .ck-watch-ring .track{stroke:rgba(226,19,110,.18)}
             .ck-watch-ring .arc{stroke:#e2136e;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;animation:ck-watch-drain 30s linear forwards}
-            .ck-watch-ring strong{position:absolute;inset:0;display:grid;place-items:center;font-size:42px;letter-spacing:-.04em}
-            .ck-watch-ring strong small{font-size:16px;margin-left:2px;color:var(--muted)}
+            .ck-watch-time{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;gap:2px;font-size:42px;font-weight:750;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+            .ck-watch-time small{font-size:16px;font-weight:650;line-height:1;color:var(--muted)}
             @keyframes ck-watch-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
             @keyframes ck-watch-drain{to{stroke-dashoffset:326.7}}
           `}</style>
@@ -573,7 +578,7 @@ export default function PayPage() {
                 <circle className="track" cx="60" cy="60" r="52" />
                 <circle className="arc" cx="60" cy="60" r="52" />
               </svg>
-              <strong>{Math.max(1, Math.ceil((watchUntil - Date.now()) / 1000))}<small>s</small></strong>
+              <span className="ck-watch-time">{Math.max(1, Math.ceil((watchUntil - Date.now()) / 1000))}<small>s</small></span>
             </div>
             <h2 id="ck-watch-title">{text(lang, "Checking the bKash payment", "বিকাশ পেমেন্ট যাচাই হচ্ছে")}</h2>
             <p>{text(lang, "If it is verified before 30 seconds, this closes and the payment is shown as successful.", "৩০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
@@ -597,6 +602,26 @@ export default function PayPage() {
             <h2 id="ck-warn-title">এই ট্রানজেকশন আইডি আগে সাবমিট করা হয়েছে</h2>
             <p>পেন্ডিং বা পেইড অর্ডারে একটি ট্রানজেকশন আইডি একবারই সাবমিট করা যাবে।</p>
             <button type="button" className="ck-pay on" onClick={() => setTrxWarn(false)}>ঠিক আছে</button>
+          </div>
+        </div>
+      ) : null}
+      {checkWarn ? (
+        <div className="ck-warn" role="alertdialog" aria-modal="true" aria-labelledby="ck-check-title">
+          <div className="ck-warn-card">
+            <div className="ck-warn-ico" aria-hidden="true">
+              <i />
+              <i />
+              <span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <path d="M12 8.2v5.2" />
+                  <path d="M12 16.8h.01" />
+                  <path d="M10.3 4.8 2.9 17.6A2 2 0 0 0 4.6 20.6h14.8a2 2 0 0 0 1.7-3L13.7 4.8a2 2 0 0 0-3.4 0Z" />
+                </svg>
+              </span>
+            </div>
+            <h2 id="ck-check-title">{text(lang, "Check the transaction ID", "ট্রানজেকশন আইডি চেক করুন")}</h2>
+            <p>{text(lang, "It was not verified this time. Check the transaction ID and be sure, then submit it again.", "এবার যাচাই হয়নি। ট্রানজেকশন আইডি চেক করে নিশ্চিত হয়ে আবার দিন।")}</p>
+            <button type="button" className="ck-pay on" onClick={() => setCheckWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
           </div>
         </div>
       ) : null}

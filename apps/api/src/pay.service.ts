@@ -2185,6 +2185,17 @@ export class PayService implements OnModuleInit {
       await this.prisma.checkout.update({ where: { id: row.id }, data: { status: "expired" } });
       row.status = "expired";
     }
+    if (row.status === "waiting" && row.providerRef && row.method) {
+      try {
+        const settled = await this.claimByReference(row, row.providerRef, row.payerAccount ?? "", { watch: true });
+        if (settled) {
+          const fresh = await this.prisma.checkout.findUnique({ where: { publicId: id }, include: { method: true } });
+          if (fresh) return this.checkoutCard(fresh, fresh.status === "open" || fresh.status === "waiting");
+        }
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+      }
+    }
     if (row.status === "waiting" && row.method) {
       const priced = priceAmount(Number(row.amount), row.method);
       if (Math.abs(priced - Number(row.payable)) > 0.001) {
@@ -2255,7 +2266,7 @@ export class PayService implements OnModuleInit {
     if ((input.providerRef ?? "").trim() && !providerRef) {
       throw new BadRequestException("Enter the transaction ID from the payment message");
     }
-    if (providerRef && (row.providerRef ?? "").toUpperCase() === providerRef) {
+    if (providerRef && (row.providerRef ?? "").toUpperCase() === providerRef && row.status !== "waiting") {
       if (row.status === "pending") return this.publicPay(id);
       throw new BadRequestException("TRX_USED");
     }
@@ -2270,7 +2281,8 @@ export class PayService implements OnModuleInit {
     }
     if (providerRef) {
       try {
-        return await this.claimByReference(row, providerRef, payerAccount);
+        await this.claimByReference(row, providerRef, payerAccount);
+        return this.publicPay(id);
       } catch (error) {
         if (error instanceof BadRequestException && exceptionText(error).includes("TRX_USED")) {
           this.security.watchRepeatedClaim({ ownerId: row.ownerId, trxId: providerRef, checkoutId: row.id });
@@ -2318,6 +2330,7 @@ export class PayService implements OnModuleInit {
     },
     providerRef: string,
     payerAccount: string,
+    options?: { watch?: boolean },
   ) {
     if (await this.trxTaken(row.ownerId, providerRef, row.id)) throw new BadRequestException("TRX_USED");
     await this.reserveReference(row.ownerId, row.id, providerRef);
@@ -2362,7 +2375,9 @@ export class PayService implements OnModuleInit {
     );
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
+      if (options?.watch) return false;
       if (service === "bkash" && prefs.verifyPortal !== "0") await this.notePortalWant(row.ownerId, providerRef);
+      await this.reserveReference(row.ownerId, row.id, providerRef, { payerAccount });
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
         data: { proofTries: { increment: 1 } },
@@ -2372,7 +2387,7 @@ export class PayService implements OnModuleInit {
         throw new BadRequestException(`TRX_MISS:${attemptsLeft(updated.proofTries)}`);
       }
       await this.reserveReference(row.ownerId, row.id, providerRef, { status: "pending", payerAccount });
-      return this.publicPay(row.publicId);
+      return true;
     }
     if (!fit) throw new BadRequestException("Transaction ID not found in recorded SMS. Please ensure the payment has been completed and try again.");
     const held = Number(row.method?.holdAbove ?? 0) > 0 && expected + 0.001 >= Number(row.method?.holdAbove ?? 0);
@@ -2419,7 +2434,7 @@ export class PayService implements OnModuleInit {
         });
       }
     }
-    return this.publicPay(row.publicId);
+    return true;
   }
 
   async pulse(userId: string, input: { uid: string; label?: string; model?: string; battery?: number }) {
