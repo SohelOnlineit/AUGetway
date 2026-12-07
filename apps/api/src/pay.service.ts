@@ -537,6 +537,7 @@ export class PayService implements OnModuleInit {
       await this.domains.seedFromEnv(owner.id).catch(() => undefined);
     }
     await this.sealStoredSecrets();
+    await this.rememberExistingTrx();
   }
 
   /** The product used to be called UniqBD Pay. Saved names are updated once, so every page says AU-Getway. */
@@ -1129,18 +1130,15 @@ export class PayService implements OnModuleInit {
     const ref = normalizeTrxRef(providerRef ?? "");
     if ((providerRef ?? "").trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
     const nextRef = ref || row.providerRef;
-    if (status === "paid" && nextRef) {
-      const used = await this.prisma.checkout.findFirst({
-        where: { ownerId, status: "paid", providerRef: nextRef, id: { not: row.id } },
-        select: { id: true },
-      });
-      if (used) throw new BadRequestException("This Transaction ID is already used on another order.");
+    if (status === "paid" && nextRef && await this.trxTaken(ownerId, nextRef, row.id)) {
+      throw new BadRequestException("This Transaction ID is already used on another order.");
     }
     const updated = await this.prisma.checkout.update({
       where: { id: row.id },
       data: { status, ...(ref ? { providerRef: ref } : {}) },
       include: { method: true },
     });
+    if (status === "paid" && nextRef) await this.keepTrx(ownerId, nextRef);
     if (status === "paid" && updated.billId) {
       await this.prisma.bill.update({ where: { id: updated.billId }, data: { status: "paid" } });
     }
@@ -1163,12 +1161,8 @@ export class PayService implements OnModuleInit {
     }
     const ref = normalizeTrxRef(input.providerRef ?? "");
     if ((input.providerRef ?? "").trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
-    if (ref) {
-      const used = await this.prisma.checkout.findFirst({
-        where: { ownerId, providerRef: ref, id: { not: row.id }, status: { in: ["waiting", "pending", "paid"] } },
-        select: { id: true },
-      });
-      if (used) throw new BadRequestException("This Transaction ID is already used on another order.");
+    if (ref && await this.trxTaken(ownerId, ref, row.id)) {
+      throw new BadRequestException("This Transaction ID is already used on another order.");
     }
     const openSlot = row.status === "open" && Number(row.amount) === Number(row.payable);
     const changingAmount = openSlot && input.amount != null && Math.abs(input.amount - Number(row.amount)) > 0.001;
@@ -1184,6 +1178,7 @@ export class PayService implements OnModuleInit {
       },
       include: { method: true },
     });
+    if (ref && updated.status === "paid") await this.keepTrx(ownerId, ref);
     return this.checkoutCard(updated, false);
   }
 
@@ -2302,6 +2297,7 @@ export class PayService implements OnModuleInit {
     providerRef: string,
     payerAccount: string,
   ) {
+    if (await this.trxTaken(row.ownerId, providerRef, row.id)) throw new BadRequestException("TRX_USED");
     await this.reserveReference(row.ownerId, row.id, providerRef);
     const verifyBy = "transaction_id";
     const service = walletService(row.method?.label ?? "");
@@ -2365,6 +2361,8 @@ export class PayService implements OnModuleInit {
         select: { id: true },
       });
       if (used) throw new BadRequestException("TRX_USED");
+      const spent = await tx.spentTrx.findUnique({ where: { ownerId_trxId: { ownerId: row.ownerId, trxId: providerRef } } });
+      if (spent) throw new BadRequestException("TRX_USED");
       const claimed = await tx.inboxNotice.updateMany({
         where: { id: fit.id, checkoutId: null },
         data: { checkoutId: row.id },
@@ -2379,6 +2377,7 @@ export class PayService implements OnModuleInit {
         return false;
       }
       if (!held && row.billId) await tx.bill.update({ where: { id: row.billId }, data: { status: "paid" } });
+      await tx.spentTrx.createMany({ data: [{ ownerId: row.ownerId, trxId: providerRef }], skipDuplicates: true });
       return !held;
     });
     if (paidNow) {
@@ -3293,6 +3292,13 @@ export class PayService implements OnModuleInit {
           select: { id: true },
         });
         if (used) return "miss" as const;
+        const spent = await tx.spentTrx.findUnique({ where: { ownerId_trxId: { ownerId, trxId: smsRef } } });
+        if (spent) return "miss" as const;
+        const linked = await tx.inboxNotice.findFirst({
+          where: { handset: { ownerId }, receivedKey: smsRef, checkoutId: { not: null } },
+          select: { checkoutId: true },
+        });
+        if (linked?.checkoutId && linked.checkoutId !== target.id) return "miss" as const;
       }
       if (noticeId) {
         const claimedNotice = await tx.inboxNotice.updateMany({
@@ -3314,6 +3320,8 @@ export class PayService implements OnModuleInit {
         return "miss" as const;
       }
       if (!held && target.billId) await tx.bill.update({ where: { id: target.billId }, data: { status: "paid" } });
+      const kept = (savedRef || smsRef || target.providerRef || "").trim().toUpperCase();
+      if (kept) await tx.spentTrx.createMany({ data: [{ ownerId, trxId: kept }], skipDuplicates: true });
       return held ? "held" as const : "paid" as const;
     });
     if (outcome === "miss") return null;
@@ -3457,14 +3465,85 @@ export class PayService implements OnModuleInit {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(CAST(${key} AS text)))`;
   }
 
+  private async trxTaken(ownerId: string, trxId: string, exceptCheckoutId?: string) {
+    const id = trxId.trim().toUpperCase();
+    if (!id) return false;
+    const mine = exceptCheckoutId
+      ? await this.prisma.checkout.findFirst({
+        where: { id: exceptCheckoutId, ownerId, providerRef: { equals: id, mode: "insensitive" } },
+        select: { id: true },
+      })
+      : null;
+    if (mine) return false;
+    const spent = await this.prisma.spentTrx.findUnique({ where: { ownerId_trxId: { ownerId, trxId: id } } });
+    if (spent) return true;
+    const other = await this.prisma.checkout.findFirst({
+      where: {
+        ownerId,
+        status: { in: ["waiting", "pending", "paid"] },
+        providerRef: { equals: id, mode: "insensitive" },
+        ...(exceptCheckoutId ? { id: { not: exceptCheckoutId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (other) return true;
+    const linked = await this.prisma.inboxNotice.findFirst({
+      where: { handset: { ownerId }, receivedKey: { equals: id, mode: "insensitive" }, checkoutId: { not: null } },
+      select: { checkoutId: true },
+    });
+    return Boolean(linked?.checkoutId && linked.checkoutId !== exceptCheckoutId);
+  }
+
+  private async keepTrx(ownerId: string, trxId: string) {
+    const id = trxId.trim().toUpperCase();
+    if (!id) return;
+    await this.prisma.spentTrx.createMany({ data: [{ ownerId, trxId: id }], skipDuplicates: true });
+  }
+
+  /** Orders already paid before this list existed stay blocked, including after they are deleted. */
+  private async rememberExistingTrx() {
+    const [checkouts, notices] = await Promise.all([
+      this.prisma.checkout.findMany({
+        where: { status: { in: ["paid", "pending"] }, NOT: { providerRef: null } },
+        select: { ownerId: true, providerRef: true },
+      }),
+      this.prisma.inboxNotice.findMany({
+        where: { checkoutId: { not: null }, NOT: { receivedKey: null } },
+        select: { receivedKey: true, handset: { select: { ownerId: true } } },
+      }),
+    ]);
+    const seen = new Set<string>();
+    const data: { ownerId: string; trxId: string }[] = [];
+    const add = (ownerId: string, raw: string | null) => {
+      const trxId = (raw ?? "").trim().toUpperCase();
+      if (!trxId) return;
+      const key = `${ownerId}:${trxId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      data.push({ ownerId, trxId });
+    };
+    for (const row of checkouts) add(row.ownerId, row.providerRef);
+    for (const row of notices) add(row.handset.ownerId, row.receivedKey);
+    for (let index = 0; index < data.length; index += 500) {
+      await this.prisma.spentTrx.createMany({ data: data.slice(index, index + 500), skipDuplicates: true });
+    }
+  }
+
   private async reserveReference(ownerId: string, checkoutId: string, providerRef: string, save?: { status?: "pending"; payerAccount: string }) {
     await this.prisma.$transaction(async (tx) => {
       await this.lockKey(tx, `${ownerId}:${providerRef}`);
+      const spent = await tx.spentTrx.findUnique({ where: { ownerId_trxId: { ownerId, trxId: providerRef } } });
+      if (spent) throw new BadRequestException("TRX_USED");
       const used = await tx.checkout.findFirst({
         where: { ownerId, providerRef, id: { not: checkoutId }, status: { in: ["waiting", "pending", "paid"] } },
         select: { id: true },
       });
       if (used) throw new BadRequestException("TRX_USED");
+      const linked = await tx.inboxNotice.findFirst({
+        where: { handset: { ownerId }, receivedKey: providerRef, checkoutId: { not: null } },
+        select: { checkoutId: true },
+      });
+      if (linked?.checkoutId && linked.checkoutId !== checkoutId) throw new BadRequestException("TRX_USED");
       if (!save) return;
       const saved = await tx.checkout.updateMany({
         where: { id: checkoutId, status: { in: ["waiting", "pending"] } },

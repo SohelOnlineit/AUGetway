@@ -364,3 +364,13 @@ model SecuritySettings {
   turnstileEnabled   Boolean  @default(false)
   updatedAt          DateTime @updatedAt
 }
+
+/// A transaction id that already approved an order. Deleting the order does not free the id.
+model SpentTrx {
+  id        String   @id @default(cuid())
+  ownerId   String
+  trxId     String
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, trxId])
+}
