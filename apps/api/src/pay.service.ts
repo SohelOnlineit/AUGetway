@@ -492,6 +492,11 @@ function cleanPrefs(value: unknown) {
   return prefs;
 }
 
+/** The portal line includes "from 017****1111" only when the merchant page showed a wallet. */
+function portalShowsPayer(body: string) {
+  return /\bfrom\s+[0-9*xX]{6,20}\b/.test(body);
+}
+
 function senderInNotice(sender: string, body: string) {
   const tail = digits(sender);
   if (!senderNumberOk(tail)) return false;
@@ -2301,11 +2306,7 @@ export class PayService implements OnModuleInit {
     const verifyBy = "transaction_id";
     const service = walletService(row.method?.label ?? "");
     const prefs = await this.verifyPrefs(row.ownerId);
-    const notices = (await this.prisma.inboxNotice.findMany({
-      where: { handset: { ownerId: row.ownerId }, checkoutId: null },
-      orderBy: { createdAt: "desc" },
-      take: 40,
-    })).filter((notice) => this.noticeVerifies(notice.source, row.method?.id, prefs));
+    const notices = (await this.openNoticesFor(row.ownerId, providerRef)).filter((notice) => this.noticeVerifies(notice.source, row.method?.id, prefs));
     const under = Number(row.method?.underTolerance ?? 0);
     const over = Number(row.method?.overTolerance ?? 0);
     const expected = Number(row.payable);
@@ -2324,11 +2325,18 @@ export class PayService implements OnModuleInit {
       if (paid === null) return false;
       return paidFitsCheckout(paid, expected, base, under, over, verifyBy);
     });
-    const senderBlocked = Boolean(fit && row.method?.askPayerNumber !== false && senderNumberOk(payerAccount) && !senderInNotice(payerAccount, fit.body));
+    const senderBlocked = Boolean(
+      fit
+      && (fit.source !== "bkash_portal" || portalShowsPayer(fit.body))
+      && row.method?.askPayerNumber !== false
+      && senderNumberOk(payerAccount)
+      && !senderInNotice(payerAccount, fit.body),
+    );
     const balanceOn = row.method?.checkBalance !== false;
     const paidOnFit = fit ? parsePaidAmount(fit.body) : null;
     const balanceBlocked = Boolean(
       fit
+      && fit.source !== "bkash_portal"
       && paidOnFit !== null
       && service
       && balanceOn
@@ -2386,6 +2394,7 @@ export class PayService implements OnModuleInit {
           payable: row.payable,
           smsKey: fit.id,
           sender: fit.sender,
+          source: fit.source,
         });
       }
     }
@@ -3242,7 +3251,7 @@ export class PayService implements OnModuleInit {
       const base = Number(named.amount);
       const under = Number(named.method?.underTolerance ?? 0);
       const over = Number(named.method?.overTolerance ?? 0);
-      if (named.method?.askPayerNumber !== false && senderNumberOk(named.payerAccount ?? "") && !senderInNotice(named.payerAccount ?? "", body)) return null;
+      if ((source !== "bkash_portal" || portalShowsPayer(body)) && named.method?.askPayerNumber !== false && senderNumberOk(named.payerAccount ?? "") && !senderInNotice(named.payerAccount ?? "", body)) return null;
       const ok = paidAmount !== null && paidFitsCheckout(paidAmount, payable, base, under, over, "transaction_id");
       if (!ok) return null;
     }
@@ -3256,7 +3265,7 @@ export class PayService implements OnModuleInit {
       const stored = (row.providerRef ?? "").toUpperCase();
       if (stored && smsRef && stored !== smsRef) return false;
       if (!stored || !bodyHasRef(body, stored) || claimed.has(stored)) return false;
-      if (method?.askPayerNumber !== false && senderNumberOk(row.payerAccount ?? "") && !senderInNotice(row.payerAccount ?? "", body)) return false;
+      if ((source !== "bkash_portal" || portalShowsPayer(body)) && method?.askPayerNumber !== false && senderNumberOk(row.payerAccount ?? "") && !senderInNotice(row.payerAccount ?? "", body)) return false;
       return paidAmount !== null && amountFits(paidAmount, payable, under, over);
     });
     const ranked = fits.sort((left, right) => {
@@ -3267,7 +3276,7 @@ export class PayService implements OnModuleInit {
     if (!target) return null;
     const wallet = walletService(target.method?.label ?? "");
     const balanceOn = target.method?.checkBalance !== false;
-    if (wallet && balanceOn && (paidAmount === null || !(await this.uniqueBalanceAgrees(ownerId, wallet, paidAmount, body)))) return null;
+    if (source !== "bkash_portal" && wallet && balanceOn && (paidAmount === null || !(await this.uniqueBalanceAgrees(ownerId, wallet, paidAmount, body)))) return null;
     if (!named && ranked[1] && paidAmount !== null) {
       const first = Math.abs(paidAmount - Number(ranked[0].payable));
       const second = Math.abs(paidAmount - Number(ranked[1].payable));
@@ -3320,9 +3329,38 @@ export class PayService implements OnModuleInit {
         payable: target.payable,
         smsKey: noticeId || smsRef,
         sender,
+        source,
       });
     }
     return target.publicId;
+  }
+
+  private async openNoticesFor(ownerId: string, providerRef: string) {
+    const targeted = providerRef
+      ? await this.prisma.inboxNotice.findMany({
+          where: {
+            handset: { ownerId },
+            checkoutId: null,
+            OR: [
+              { receivedKey: providerRef },
+              { body: { contains: providerRef, mode: "insensitive" } },
+            ],
+          },
+          orderBy: { createdAt: "desc" },
+          take: 8,
+        })
+      : [];
+    const recent = await this.prisma.inboxNotice.findMany({
+      where: { handset: { ownerId }, checkoutId: null },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    });
+    const seen = new Set<string>();
+    return [...targeted, ...recent].filter((row) => {
+      if (seen.has(row.id)) return false;
+      seen.add(row.id);
+      return true;
+    });
   }
 
   private async noticeBody(ownerId: string, trxId: string) {
@@ -3359,7 +3397,22 @@ export class PayService implements OnModuleInit {
     payable: { toString(): string };
     smsKey: string;
     sender: string;
+    source?: string;
   }) {
+    const trxId = input.trxId.trim().toUpperCase();
+    if (input.source === "bkash_portal") {
+      await this.prisma.verifyOrder.updateMany({
+        where: { checkoutId: input.checkoutId, status: "pending" },
+        data: {
+          status: "verified",
+          ...(trxId ? { trxId } : {}),
+          smsKey: input.smsKey.slice(0, 80),
+          note: "bKash merchant portal",
+          decidedAt: new Date(),
+        },
+      });
+      return;
+    }
     const amountCents = takaCents(input.payable) ?? 0;
     const fromSms = smsBalanceCents(input.body);
     const current = await this.prisma.walletLedger.findUnique({
@@ -3368,7 +3421,6 @@ export class PayService implements OnModuleInit {
     const added = current ? current.balanceCents + amountCents : null;
     const next = fromSms ?? added;
     const balanceCents = next !== null && next >= 0 && next <= 100_000_000 ? next : current?.balanceCents ?? null;
-    const trxId = input.trxId.trim().toUpperCase();
     await this.prisma.$transaction(async (tx) => {
       await tx.verifyOrder.updateMany({
         where: { checkoutId: input.checkoutId, status: "pending" },
