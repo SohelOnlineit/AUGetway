@@ -16,6 +16,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS "Handset_loginSecretHash_key"
 
 ALTER TABLE "SecuritySettings" ADD COLUMN IF NOT EXISTS "requireStaffTwoFactor" BOOLEAN NOT NULL DEFAULT false;
 
+-- A transaction id that already approved an order. Safe if prisma db push already created it.
+CREATE TABLE IF NOT EXISTS "SpentTrx" (
+  "id" TEXT NOT NULL,
+  "ownerId" TEXT NOT NULL,
+  "trxId" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "SpentTrx_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "SpentTrx_ownerId_trxId_key" ON "SpentTrx"("ownerId", "trxId");
+
 CREATE TABLE IF NOT EXISTS "TwoFactorRecovery" (
   "id" TEXT NOT NULL,
   "userId" TEXT NOT NULL,
