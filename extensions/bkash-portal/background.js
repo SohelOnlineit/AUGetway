@@ -451,19 +451,28 @@ async function pressKey(target, key, code, keyCode) {
   await tool(target, "Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode });
 }
 
-async function runInPage(target, fn, args) {
-  const result = await tool(target, "Runtime.evaluate", { expression: `(${fn.toString()})(${args})`, returnByValue: true });
+/**
+ * Runs one of the login-plan.js functions inside the bKash page.
+ * With gesture, Chrome counts the run as a person using the page (DevTools "userGesture").
+ */
+async function runInPage(target, fn, args, gesture = false) {
+  const result = await tool(target, "Runtime.evaluate", { expression: `(${fn.toString()})(${args})`, returnByValue: true, userGesture: gesture });
   return result?.result?.value;
 }
 
 /**
- * After a refresh Chrome keeps the saved email and password from the page until a user action.
- * Click into each box (a real user action), press End (moves the cursor, changes nothing),
- * close Chrome's suggestion list, then tell the bKash form the boxes have values.
+ * After a refresh Chrome shows the saved email and password but keeps them from the page
+ * (both boxes read 0 characters) until it sees a person use the page.
+ * 1. A DevTools user gesture: Chrome treats it as that person and hands the email and password over.
+ * 2. Clicks into each box, End (moves the cursor, changes nothing) and Escape (closes Chrome's list).
+ * 3. The form is told the boxes have values.
+ * Returns whether the mouse clicks reached the page, for the log.
  */
 async function wakeForm(target, page) {
+  await runInPage(target, wakeLoginForm, "document, window", true);
   const fields = Array.isArray(page?.fields) ? page.fields : [];
   const spots = fields.length ? fields : page?.blank ? [page.blank] : [];
+  const pressesBefore = Number(await runInPage(target, countMousePresses, "window")) || 0;
   for (const spot of spots) {
     await clickAt(target, spot.x, spot.y);
     await delay(150);
@@ -472,7 +481,9 @@ async function wakeForm(target, page) {
     await pressKey(target, "End", "End", 35);
     await pressKey(target, "Escape", "Escape", 27);
   }
-  await runInPage(target, wakeLoginForm, "document, window");
+  const pressesAfter = Number(await runInPage(target, countMousePresses, "window")) || 0;
+  await runInPage(target, wakeLoginForm, "document, window", true);
+  return pressesAfter > pressesBefore;
 }
 
 /** Did bKash take the click? It leaves the login page, or Log In turns off while it signs in. */
@@ -597,11 +608,13 @@ async function signIntoBkash(tabId) {
       page = await readLogin(target);
     }
     if (!page.login) throw new Error("Log In button was not on the bKash page");
+    // null: not tried yet. The wake below finds out whether the extension's mouse clicks reach the page.
+    let mouseReached = null;
     if (!page.login.active) {
       // After the refresh Chrome holds back the saved email and password, so bKash keeps Log In off.
-      // Clicking into the boxes hands them over; then the form is told the boxes have values.
+      // A DevTools user gesture hands them over; then the form is told the boxes have values.
       await noteActivity({ loginAt: Date.now(), login: `Waiting for Log In to turn on (${loginState(page)}).` });
-      await wakeForm(target, page);
+      mouseReached = await wakeForm(target, page);
       let wokeAt = Date.now();
       const readyBy = Date.now() + LOGIN_READY_WAIT_MS;
       while (!page.login?.active && Date.now() < readyBy) {
@@ -613,31 +626,37 @@ async function signIntoBkash(tabId) {
         page = await readLogin(target);
         if (!page.login) break;
         if (!page.login.active && Date.now() - wokeAt > WAKE_AGAIN_MS) {
-          await wakeForm(target, page);
+          if (await wakeForm(target, page)) mouseReached = true;
           wokeAt = Date.now();
         }
       }
     }
-    if (!page.login?.active) throw new Error(`Log In stayed off (${loginState(page)})`);
+    const mouseNote = mouseReached === null ? "" : mouseReached ? "mouse reaches the page" : "mouse does not reach the page";
+    if (!page.login?.active) throw new Error(`Log In stayed off (${[loginState(page), mouseNote].filter(Boolean).join(", ")})`);
     // Bring Log In to the middle of the screen and read where it is right before the click.
     await runInPage(target, centerLoginButton, "document");
     await delay(300);
     page = await readLogin(target);
     if (!page.login?.active) throw new Error(`Log In turned off before the click (${loginState(page)})`);
-    await clickAt(target, page.login.x, page.login.y);
-    await holdRefreshAfterClick();
-    let how = "mouse click";
-    let started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+    let how = "";
+    let started = false;
+    if (mouseReached !== false) {
+      await clickAt(target, page.login.x, page.login.y);
+      await holdRefreshAfterClick();
+      how = "mouse click";
+      started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+    }
     if (!started) {
-      // The mouse missed or bKash ignored it: press the button from inside the page.
-      const pressed = await runInPage(target, pressLoginButton, "document");
+      // The mouse does not reach the page, or bKash ignored it: press the button from inside the page.
+      const pressed = await runInPage(target, pressLoginButton, "document", true);
       if (pressed) {
+        await holdRefreshAfterClick();
         how = "page click";
         started = await loginStarted(tabId, target, PRESS_CHECK_MS);
       }
     }
     if (!started) throw new Error(`Log In was pressed, but bKash stayed on the login page (${loginState(await readLogin(target).catch(() => null))})`);
-    await noteActivity({ loginAt: Date.now(), login: `Log In clicked (${how}).` });
+    await noteActivity({ loginAt: Date.now(), login: `Log In clicked (${[how, mouseNote].filter(Boolean).join(", ")}).` });
     return true;
   } finally {
     signingIn = false;
@@ -737,8 +756,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.19") {
-    await chrome.storage.local.set({ build: "1.2.19" });
+  if (stored.build !== "1.2.20") {
+    await chrome.storage.local.set({ build: "1.2.20" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

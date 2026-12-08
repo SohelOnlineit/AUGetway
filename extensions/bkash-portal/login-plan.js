@@ -60,8 +60,9 @@ function readLoginButton(doc, view) {
 
 /**
  * After a refresh Chrome shows the saved email and password but gives them to the page only after a user
- * action, and the bKash form only notices a value on an input event. The background clicks into the boxes
- * first (a real user action); this then tells the form, without changing what is in the boxes.
+ * action, and the bKash form only notices a value on an input event. The background runs this as a DevTools
+ * user gesture (that is the user action Chrome waits for); this then tells the form, without changing
+ * what is in the boxes.
  */
 function wakeLoginForm(doc, view) {
   const fields = [...doc.querySelectorAll("input")].filter((el) => /^(email|text|password)$/i.test(String(el.type || "text")));
@@ -88,4 +89,13 @@ function pressLoginButton(doc) {
   return true;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { loginPlan, cloudflareState, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton };
+/** Counts mouse presses that reach the page, so the log can say whether the extension's clicks arrive. */
+function countMousePresses(view) {
+  if (typeof view.__auMousePresses !== "number") {
+    view.__auMousePresses = 0;
+    view.addEventListener("mousedown", () => { view.__auMousePresses += 1; }, true);
+  }
+  return view.__auMousePresses;
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { loginPlan, cloudflareState, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses };

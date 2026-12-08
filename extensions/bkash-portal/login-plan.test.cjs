@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { loginPlan, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton } = require("./login-plan.js");
+const { loginPlan, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses } = require("./login-plan.js");
 
 test("a finished Cloudflare check clicks Log In without a refresh", () => {
   assert.deepEqual(loginPlan("success"), { action: "click", waitMs: 200 });
@@ -146,4 +146,18 @@ test("the page press works only on a Log In that is on", () => {
   const off = bkashPage({ classes: BKASH_OFF, disabled: true });
   assert.equal(pressLoginButton(off.document), false);
   assert.equal(off.login.clicks, 0);
+});
+
+test("mouse presses that reach the page are counted, with one listener however often it runs", () => {
+  const listeners = [];
+  const view = { addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }) };
+  const count = (v) => vm.runInNewContext(`(${countMousePresses.toString()})(window)`, { window: v });
+  assert.equal(count(view), 0);
+  assert.equal(count(view), 0);
+  assert.equal(listeners.length, 1);
+  assert.equal(listeners[0].type, "mousedown");
+  assert.equal(listeners[0].capture, true);
+  listeners[0].fn();
+  listeners[0].fn();
+  assert.equal(count(view), 2);
 });
