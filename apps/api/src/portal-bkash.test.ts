@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bodyHasRef, isCreditMessage, isDebitMessage, isPaymentSender, normalizeTrxRef, readPaidAmount, readTrxId } from "./payment-sms.ts";
-import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNoticeBody, portalNonceOk, portalSignatureOk, portalSignHex, portalTimestampOk, portalWantsCanonical, portalWirePayments, type PortalPaymentInput } from "./portal-bkash.ts";
+import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNoticeBody, portalNonceOk, portalSignatureOk, portalSignHex, portalTimestampOk, portalWantsCanonical, portalWirePayments, settlePortalWants, type PortalPaymentInput } from "./portal-bkash.ts";
 
 function accept(input: PortalPaymentInput) {
   return acceptPortalPayment(input, normalizeTrxRef);
@@ -116,4 +116,51 @@ test("a row with no type is kept when it is not a failed status", () => {
   const payment = accept({ trxId: "8N70O2M4RB", amount: "20" });
   assert.equal(payment?.amount, "20.00");
   assert.equal(payment?.counterparty, "");
+});
+
+test("a wrong id sent before the right one stops waiting once the order is paid, and bKash logs out", () => {
+  // The customer first sent WRONG11111, five minutes later the right id; the order was paid with the right one.
+  const rows = [{ trxId: "WRONG11111", checkoutId: "order-1" }];
+  const settled = settlePortalWants(rows, [], [{ id: "order-1", status: "paid" }]);
+  assert.deepEqual(settled.drop, ["WRONG11111"]);
+  assert.equal(settled.logout, true);
+});
+
+test("an id the order was paid with is finished and logs out, as before", () => {
+  const settled = settlePortalWants([{ trxId: "RIGHT22222", checkoutId: null }], ["RIGHT22222"], []);
+  assert.deepEqual(settled.drop, ["RIGHT22222"]);
+  assert.equal(settled.logout, true);
+});
+
+test("an order that is still waiting keeps its id, and nothing logs out", () => {
+  const settled = settlePortalWants([{ trxId: "WAIT333333", checkoutId: "order-2" }], [], [{ id: "order-2", status: "waiting" }]);
+  assert.deepEqual(settled.drop, []);
+  assert.equal(settled.logout, false);
+});
+
+test("an order sent for manual review keeps its id, so a late payment can still be seen", () => {
+  const settled = settlePortalWants([{ trxId: "PEND444444", checkoutId: "order-3" }], [], [{ id: "order-3", status: "pending" }]);
+  assert.deepEqual(settled.drop, []);
+  assert.equal(settled.logout, false);
+});
+
+test("an expired or failed order drops its id without a logout, and other customers' ids stay", () => {
+  const rows = [
+    { trxId: "OLD5555555", checkoutId: "order-4" },
+    { trxId: "BAD6666666", checkoutId: "order-5" },
+    { trxId: "NEXT777777", checkoutId: "order-6" },
+  ];
+  const orders = [
+    { id: "order-4", status: "expired" },
+    { id: "order-5", status: "failed" },
+    { id: "order-6", status: "waiting" },
+  ];
+  const settled = settlePortalWants(rows, [], orders);
+  assert.deepEqual(settled.drop, ["OLD5555555", "BAD6666666"]);
+  assert.equal(settled.logout, false);
+});
+
+test("ids saved before orders were linked (no order) still work by the paid id alone", () => {
+  const settled = settlePortalWants([{ trxId: "LEGACY8888", checkoutId: null }], [], []);
+  assert.deepEqual(settled, { drop: [], logout: false });
 });

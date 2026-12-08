@@ -93,6 +93,33 @@ export function portalWirePayments(rows: PortalPaymentInput[]): PortalWire[] {
   }));
 }
 
+export type PortalWantRow = { trxId: string; checkoutId: string | null };
+export type PortalOrderState = { id: string; status: string };
+
+/** An order whose submitted ids need no more portal looks. */
+const FINISHED_ORDER = new Set(["paid", "failed", "expired"]);
+
+/**
+ * Which submitted ids are finished, and whether the extension should log bKash out.
+ * - paidIds: ids that an order was paid with (the old rule).
+ * - orders: the orders the waiting ids were submitted for. Once one is paid, failed or expired, every id
+ *   submitted for it is finished too, so a wrong id sent before the right one stops waiting.
+ * Logout is due when a payment was verified: an id was paid, or an order with a waiting id was paid.
+ */
+export function settlePortalWants(rows: PortalWantRow[], paidIds: string[], orders: PortalOrderState[]) {
+  const finished = new Set(orders.filter((order) => FINISHED_ORDER.has(order.status)).map((order) => order.id));
+  const paidOrders = new Set(orders.filter((order) => order.status === "paid").map((order) => order.id));
+  const paid = new Set(paidIds);
+  const drop = new Set<string>();
+  let logout = paidIds.length > 0;
+  for (const row of rows) {
+    if (paid.has(row.trxId)) drop.add(row.trxId);
+    if (row.checkoutId && finished.has(row.checkoutId)) drop.add(row.trxId);
+    if (row.checkoutId && paidOrders.has(row.checkoutId)) logout = true;
+  }
+  return { drop: [...drop], logout };
+}
+
 /** What the signature covers. Not JSON, so spacing cannot change the meaning. */
 /** Signed by the extension when it asks which submitted transaction ids still need a portal look. */
 export function portalWantsCanonical(ts: string, nonce: string) {

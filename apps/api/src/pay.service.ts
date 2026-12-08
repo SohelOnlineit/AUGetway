@@ -24,7 +24,7 @@ import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
 import { merchantMaySendSms } from "./sms-access";
-import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
+import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments, settlePortalWants } from "./portal-bkash";
 import { browserHttpUrl, merchantReturnUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
@@ -2491,7 +2491,7 @@ export class PayService implements OnModuleInit {
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
       if (options?.watch) return false;
-      if (service === "bkash" && prefs.verifyPortal !== "0") await this.notePortalWant(row.ownerId, providerRef);
+      if (service === "bkash" && prefs.verifyPortal !== "0") await this.notePortalWant(row.ownerId, providerRef, row.id);
       await this.reserveReference(row.ownerId, row.id, providerRef, { payerAccount });
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
@@ -2917,13 +2917,13 @@ export class PayService implements OnModuleInit {
     return { token: `bk1.${created.id}.${token}` };
   }
 
-  private async notePortalWant(ownerId: string, trxId: string) {
+  private async notePortalWant(ownerId: string, trxId: string, checkoutId: string) {
     const id = trxId.trim().toUpperCase();
     if (!id) return;
     await this.prisma.portalWant.upsert({
       where: { ownerId_trxId: { ownerId, trxId: id } },
-      create: { ownerId, trxId: id },
-      update: { createdAt: new Date() },
+      create: { ownerId, trxId: id, checkoutId },
+      update: { createdAt: new Date(), checkoutId },
     });
   }
 
@@ -2983,11 +2983,12 @@ export class PayService implements OnModuleInit {
     await this.prisma.portalWant.deleteMany({ where: { ownerId: key.ownerId, createdAt: { lt: since } } });
     const rows = await this.prisma.portalWant.findMany({
       where: { ownerId: key.ownerId, createdAt: { gte: since } },
-      select: { trxId: true, createdAt: true },
+      select: { trxId: true, createdAt: true, checkoutId: true },
       orderBy: { createdAt: "asc" },
       take: 20,
     });
     const ids = rows.map((row) => row.trxId);
+    const orderIds = [...new Set(rows.map((row) => row.checkoutId).filter((id): id is string => Boolean(id)))];
     const found = ids.length
       ? await this.prisma.inboxNotice.findMany({
           where: { receivedKey: { in: ids }, handset: { ownerId: key.ownerId } },
@@ -3002,13 +3003,22 @@ export class PayService implements OnModuleInit {
         })
       : [];
     const paidIds = [...new Set(paidRows.map((row) => (row.providerRef ?? "").toUpperCase()).filter(Boolean))];
-    if (paidIds.length) {
-      await this.prisma.portalWant.deleteMany({ where: { ownerId: key.ownerId, trxId: { in: paidIds } } });
+    // The orders the waiting ids were sent for: a paid order also finishes a wrong id sent for it earlier.
+    const orders = orderIds.length
+      ? await this.prisma.checkout.findMany({
+          where: { ownerId: key.ownerId, id: { in: orderIds } },
+          select: { id: true, status: true },
+        })
+      : [];
+    const settled = settlePortalWants(rows, paidIds, orders);
+    if (settled.drop.length) {
+      await this.prisma.portalWant.deleteMany({ where: { ownerId: key.ownerId, trxId: { in: settled.drop } } });
     }
+    const dropped = new Set(settled.drop);
     return {
-      logout: paidIds.length > 0,
+      logout: settled.logout,
       wants: rows
-        .filter((row) => !seen.has(row.trxId) && !paidIds.includes(row.trxId))
+        .filter((row) => !seen.has(row.trxId) && !dropped.has(row.trxId))
         .map((row) => ({ trxId: row.trxId, at: row.createdAt.toISOString() })),
     };
   }

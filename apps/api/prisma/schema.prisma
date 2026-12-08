@@ -250,14 +250,17 @@ model PortalNonce {
 }
 
 /// A transaction id a customer just submitted. The portal extension reloads only while one of these is still unseen.
+/// checkoutId is the order it was submitted for, so a wrong id is dropped once that order is paid with another one.
 model PortalWant {
-  id        String   @id @default(cuid())
-  ownerId   String
-  trxId     String
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  ownerId    String
+  trxId      String
+  checkoutId String?
+  createdAt  DateTime @default(now())
 
   @@unique([ownerId, trxId])
   @@index([createdAt])
+  @@index([checkoutId])
 }
 
 model Customer {
