@@ -510,8 +510,8 @@ export default function PayPage() {
                   <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                 </span>
               )}
-              <h2>{text(lang, "Payment successful", "পেমেন্ট সফল হয়েছে")}</h2>
-              <p>{text(lang, "Your transaction has been verified.", "আপনার লেনদেন যাচাই হয়েছে।")}</p>
+              <h2>{text(lang, "Payment successful.", "পেমেন্ট সফল হয়েছে।")}</h2>
+              <p>{text(lang, "Please wait a moment.", "একটু অপেক্ষা করুন।")}</p>
               <strong className="ck-done-amount">{priced(amount)}</strong>
               {successHref ? (
                 <>
