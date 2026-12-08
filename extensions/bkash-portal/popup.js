@@ -77,5 +77,5 @@ document.querySelector("#save").addEventListener("click", async () => {
   }
   key.value = "";
   saved.textContent = "সিক্রেট সেভ হয়েছে। এই ঘরে আর দেখা যায় না।";
-  show(enabled.checked ? "On. A payment request refreshes the bKash page, then clicks Log In after 5 seconds." : "Saved. Sending is off.", "ok");
+  show(enabled.checked ? "On. A payment request refreshes the bKash page, then clicks Log In after 3 seconds." : "Saved. Sending is off.", "ok");
 });

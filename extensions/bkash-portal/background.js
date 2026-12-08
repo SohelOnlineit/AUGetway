@@ -199,8 +199,8 @@ async function look() {
     await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
     return;
   }
-  // Refresh now. The reloaded page waits 5 seconds, then asks for the Log In click.
-  // The wait stays on the page: a service worker is put to sleep during a 5 second timer.
+  // Refresh now. The reloaded page waits 3 seconds, then asks for the Log In click.
+  // The wait stays on the page: a service worker can be put to sleep during a timer.
   await chrome.storage.local.set({ watch: decision.state, armedLogin: Date.now() });
   if (decision.action === "refresh-login") await reloadTab(tab.id);
   } finally {
@@ -576,8 +576,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.14") {
-    await chrome.storage.local.set({ build: "1.2.14" });
+  if (stored.build !== "1.2.15") {
+    await chrome.storage.local.set({ build: "1.2.15" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

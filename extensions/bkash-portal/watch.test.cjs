@@ -1,6 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { portalShouldReload, portalMayWake } = require("./watch.js");
+const fs = require("node:fs");
+const path = require("node:path");
+const { portalShouldReload, portalMayWake, LOGIN_AFTER_REFRESH_MS } = require("./watch.js");
+
+test("Log In is clicked 3 seconds after the refresh, on the page and in the worker", () => {
+  assert.equal(LOGIN_AFTER_REFRESH_MS, 3000);
+  const page = fs.readFileSync(path.join(__dirname, "content.js"), "utf8");
+  const match = /const LOGIN_AFTER_REFRESH_MS = (\d+);/.exec(page);
+  assert.ok(match, "content.js keeps its own copy of the wait");
+  assert.equal(Number(match[1]), LOGIN_AFTER_REFRESH_MS);
+});
 
 test("an empty list never reloads the portal", () => {
   const result = portalShouldReload({ key: "OLD@1", attempts: 1, at: 0 }, [], 10_000);
