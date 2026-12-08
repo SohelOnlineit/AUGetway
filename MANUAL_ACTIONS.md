@@ -48,23 +48,31 @@ SQL ছাড়া নতুন API উঠলে ডেস্ক লগইন �
 
 সেটিংসে ওয়েবহুক সিক্রেট সেভ করুন। খালি থাকলে কল সিগনেচার ছাড়াই যায়, আগের মতো। সিক্রেট থাকলে দোকান `x-webhook-timestamp` ও `x-webhook-signature` মিলিয়ে নেবে (`timestamp.body`, HMAC-SHA256, ৩০০ সেকেন্ড)। একই `event_id` দুবার এলে দোকান দ্বিতীয় বার ডেলিভারি দেবে না।
 
-ওয়েবহুক ঠিকানা সেট থাকলে success/cancel URL সেই হোস্টের হতে হবে।
+ওয়েবহুক ঠিকানা সেট থাকলে success/cancel URL সেই হোস্টের হতে হবে। ঠিকানা না থাকলে ক্রেতা দোকানের সাইটে ফেরে না, গেটওয়ের নিজের পেজে থাকে।
 
-## ৬. nginx
+## ৬. সব ফোন থেকে সাইন-আউট
+
+SQL ও ডিপ্লয়ের পর ডেস্ক → Devices → **Sign out every phone**। পুরনো দশ বছরের ফোন টোকেন তখন বন্ধ। প্রতিটি ফোনে আবার সাইন-ইন করতে হবে। নতুন টোকেন ত্রিশ দিনের এবং শুধু ফোনের endpoint-এ।
+
+## ৭. মেইন অ্যাডমিন 2FA
+
+মেইন অ্যাডমিনের অথেন্টিকেটর বন্ধ থাকলে ডেস্কের বাকি পাতা খুলবে না। অ্যাকাউন্ট পাতা থেকে চালু করুন। ফোন অ্যাপ আগের মতো চলবে।
+
+## ৮. nginx
 
 `SERVER_HARDENING.md`-এর ক্লায়েন্ট IP অংশ। লাইভ কনফিগে এই দুই লাইন আছে কিনা দেখুন:
 
 ```
 proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-`$proxy_add_x_forwarded_for` রাখবেন না।
+`$proxy_add_x_forwarded_for` রাখবেন না। লগইন, 2FA, এবং SMS-এর `limit_req` এবং Cloudflare `set_real_ip_from` ব্লক `SERVER_HARDENING.md`-এ। ডুপ্লিকেট সিকিউরিটি হেডার nginx থেকে সরানো হয়েছে — লাইভ কনফিগে পুরনো `add_header` থাকলে সেগুলোও সরান।
 
-## ৭. এখনও বাকি (এই ধাপে কোড বদলানো হয়নি)
+## ৯. এখনও আপনার কাজ
 
-- CSP থেকে `unsafe-inline` সরানো
-- nginx ও Next-এর ডুপ্লিকেট হেডার
-- লগইনে Turnstile শুধু ফোন অ্যাপের নামে এড়ানো
-- মেইন অ্যাডমিনের প্রতিটি লগইনে 2FA বাধ্য করা
-- Cloudflare / HSTS `includeSubDomains` — `SERVER_HARDENING.md`
+- SQL (ধারা ১) — বলা ছাড়া চালানো হয়নি
+- nginx `limit_req`, Cloudflare `real_ip`, HSTS `includeSubDomains` — `SERVER_HARDENING.md`
+- ওয়েবহুক সিক্রেট সেভ করা
+- `main`-এ মার্জ ও `update.sh` আপনি করবেন

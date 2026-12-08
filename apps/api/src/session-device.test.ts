@@ -24,9 +24,10 @@ test("a token with no lifetime is treated as the website", () => {
   assert.equal(tokenDevice({}), "desk");
 });
 
-test("the payment app is the phone even when an older build does not say so", () => {
-  assert.equal(wantsHandset(undefined, undefined), true);
-  assert.equal(wantsHandset(undefined, "handset"), true);
+test("a request without the payment app name is the website, even with no Sec-Fetch-Site", () => {
+  assert.equal(wantsHandset(undefined, undefined), false);
+  assert.equal(wantsHandset(undefined, "handset"), false);
+  assert.equal(wantsHandset(undefined, "handset", "AU-Getway/2.35"), true);
   assert.equal(wantsHandset("same-origin", "handset"), false);
   assert.equal(wantsHandset(undefined, "desk"), false);
 });

@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { tokenDevice } from "./desk-device.ts";
+import { cookieIsSecure, deskCookieAttributes, deskSessionLifetimeOk, deskWriteAllowed, handsetMayCall, mainAdminMayUseDesk } from "./desk-rules.ts";
+
+const hour = 60 * 60;
+const year = 365 * 24 * hour;
+
+test("an old desk token is rejected and a short desk token is kept", () => {
+  assert.equal(deskSessionLifetimeOk("desk", 10 * year, 0), false);
+  assert.equal(deskSessionLifetimeOk("desk", 8 * hour, 0), true);
+  assert.equal(deskSessionLifetimeOk("desk", 0, 0), false);
+});
+
+test("a ten-year phone token stays on the phone routes and an old desk token dies", () => {
+  const phone = tokenDevice({ device: "handset", exp: 10 * year, iat: 0 });
+  assert.equal(phone, "handset");
+  assert.equal(handsetMayCall(phone, "/api/desk/settings"), false);
+  assert.equal(handsetMayCall(phone, "/api/handset/notice"), true);
+  const unmarked = tokenDevice({ exp: 10 * year, iat: 0 });
+  assert.equal(handsetMayCall(unmarked, "/api/desk/checkouts"), false);
+  const oldDesk = tokenDevice({ device: "desk", exp: 10 * year, iat: 0 });
+  assert.equal(deskSessionLifetimeOk(oldDesk, 10 * year, 0), false);
+});
+
+test("a phone token cannot open the desk API", () => {
+  assert.equal(handsetMayCall("handset", "/api/handset/notice"), true);
+  assert.equal(handsetMayCall("handset", "/api/handset/pulse"), true);
+  assert.equal(handsetMayCall("handset", "/api/desk/checkouts"), false);
+  assert.equal(handsetMayCall("handset", "/api/desk/handsets"), false);
+  assert.equal(handsetMayCall("handset", "/api/desk/checkouts/abc/confirm"), false);
+  assert.equal(handsetMayCall("handset", "/api/handset/../desk/checkouts"), false);
+  assert.equal(handsetMayCall("desk", "/api/desk/checkouts"), true);
+  assert.equal(deskSessionLifetimeOk("handset", 10 * year, 0), true);
+});
+
+test("the desk cookie is Strict and Secure on the live site", () => {
+  assert.match(deskCookieAttributes(true), /SameSite=Strict/);
+  assert.match(deskCookieAttributes(true), /HttpOnly/);
+  assert.match(deskCookieAttributes(true), /Secure/);
+  assert.equal(deskCookieAttributes(false).includes("Secure"), false);
+  assert.equal(cookieIsSecure({ peer: "203.0.113.8", forwardedProto: "https", protocol: "http", production: false }), false);
+  assert.equal(cookieIsSecure({ peer: "127.0.0.1", forwardedProto: "https", protocol: "http", production: false }), true);
+  assert.equal(cookieIsSecure({ peer: "127.0.0.1", forwardedProto: "http", protocol: "http", production: true }), true);
+});
+
+test("a desk cookie write must come from this site", () => {
+  const base = { method: "POST", hasDeskCookie: true, host: "pay.uniqbd.com" };
+  assert.equal(deskWriteAllowed({ ...base, origin: "https://pay.uniqbd.com" }), true);
+  assert.equal(deskWriteAllowed({ ...base, origin: "https://evil.example" }), false);
+  assert.equal(deskWriteAllowed({ ...base, origin: undefined, referer: undefined }), false);
+  assert.equal(deskWriteAllowed({ ...base, hasDeskCookie: false, origin: "https://evil.example" }), true);
+  assert.equal(deskWriteAllowed({ method: "GET", hasDeskCookie: true, origin: "https://evil.example", host: "pay.uniqbd.com" }), true);
+  assert.equal(deskWriteAllowed({ method: "POST", hasDeskCookie: true, origin: "http://127.0.0.1:3100", host: "127.0.0.1:4100", forwardedHost: "127.0.0.1:3100" }), true);
+});
+
+test("the main admin cannot use the desk until two-factor is on", () => {
+  const locked = { device: "desk" as const, mainAdmin: true, twoFactorOn: false, emergencyOff: false, path: "/api/desk/checkouts/abc/confirm" };
+  assert.equal(mainAdminMayUseDesk(locked), false);
+  assert.equal(mainAdminMayUseDesk({ ...locked, path: "/api/auth/2fa/setup" }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, path: "/api/auth/me" }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, path: "/api/auth/logout" }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, twoFactorOn: true }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, mainAdmin: false }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, device: "handset", path: "/api/handset/notice" }), true);
+  assert.equal(mainAdminMayUseDesk({ ...locked, emergencyOff: true }), true);
+});

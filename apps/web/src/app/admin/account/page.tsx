@@ -132,6 +132,7 @@ export default function AccountPage() {
           <p className="keys-crumb">Desk <span>›</span> Account</p>
           <h2>Your account</h2>
           <p className="muted">Update the name, sign-in email, or password for this desk.</p>
+          {user?.role === "owner" && user.twoFactor === false ? <p className="muted">Turn on the authenticator below. The rest of the desk stays closed until it is on.</p> : null}
         </header>
 
         {user ? (

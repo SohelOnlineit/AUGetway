@@ -14,11 +14,10 @@ export function isPaymentApp(userAgent: string | undefined): boolean {
   return typeof userAgent === "string" && /^\s*AU-Getway\//i.test(userAgent);
 }
 
-export function wantsHandset(secFetchSite: string | undefined, client: string | undefined, userAgent?: string): boolean {
+export function wantsHandset(_secFetchSite: string | undefined, client: string | undefined, userAgent?: string): boolean {
   if (client === "desk") return false;
-  // The installed app can be told apart by its name. Some phone HTTP stacks also send Sec-Fetch-Site,
-  // and that must not force the website's security check onto the phone, or the phone can never sign in.
+  // Only the installed app skips the browser check. A missing Sec-Fetch-Site used to be enough,
+  // which let a script sign in without the Cloudflare widget.
   if (isPaymentApp(userAgent)) return true;
-  if (typeof secFetchSite === "string") return false;
-  return true;
+  return false;
 }

@@ -11,6 +11,7 @@ import { JwtService } from "@nestjs/jwt";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import { paidFitsCheckout, toPoisha } from "./amount-window";
+import { checkoutStillOpen, paidEqualsPrice, trxAlreadyUsed } from "./payment-rules";
 import { SecretBox, secretBox } from "./secret-box";
 import { SiteDomainService } from "./site-domain.service";
 import { TwoFactorService } from "./two-factor.service";
@@ -21,7 +22,7 @@ import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
 import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
-import { browserHttpUrl, postPublicJson, publicHttpUrl, returnHostAllowed } from "./public-url";
+import { browserHttpUrl, merchantReturnUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
 import { PrismaService } from "./prisma.service";
@@ -297,10 +298,6 @@ function siteBase() {
   return origin || "http://127.0.0.1:3100";
 }
 
-function httpUrl(value: string | undefined) {
-  return browserHttpUrl(value);
-}
-
 function priceAmount(
   amount: number,
   method: { fixedDiscount: { toString(): string }; percentageDiscount: { toString(): string }; fixedCharge: { toString(): string }; percentageCharge: { toString(): string } },
@@ -518,9 +515,7 @@ function parsePaidAmount(body: string) {
 }
 
 function amountFits(paid: number, payable: number, _under: number, _over: number) {
-  const left = toPoisha(paid);
-  const right = toPoisha(payable);
-  return left !== null && right !== null && left === right;
+  return paidEqualsPrice(toPoisha(paid), toPoisha(payable));
 }
 
 const webhookSent = new Set<string>();
@@ -1316,8 +1311,8 @@ export class PayService implements OnModuleInit {
         amount: input.amount,
         payable: input.amount,
         currency: "BDT",
-        successUrl: (returnHosts.length ? returnHostAllowed(input.redirect_url, returnHosts) : httpUrl(input.redirect_url)) || null,
-        cancelUrl: (returnHosts.length ? returnHostAllowed(input.cancel_url, returnHosts) : httpUrl(input.cancel_url)) || null,
+        successUrl: merchantReturnUrl(input.redirect_url, returnHosts) || null,
+        cancelUrl: merchantReturnUrl(input.cancel_url, returnHosts) || null,
         webhookUrl,
         expiresAt: new Date(Date.now() + (await this.openMinutes(key.ownerId)) * 60 * 1000),
       },
@@ -2698,6 +2693,13 @@ export class PayService implements OnModuleInit {
     return { ok: true as const };
   }
 
+  /** Signs every phone out. The next sign-in on each phone gets a new 30-day token. */
+  async revokeAllHandsets(ownerId: string) {
+    const tokenHash = `revoked:${Date.now()}`;
+    const result = await this.prisma.handset.updateMany({ where: { ownerId }, data: { tokenHash } });
+    return { ok: true as const, revoked: result.count };
+  }
+
   private async dropUnclaimedPortal(ownerId: string) {
     const handset = await this.prisma.handset.findUnique({ where: { uid: this.portalUid(ownerId) }, select: { id: true } });
     if (!handset) return;
@@ -3049,11 +3051,11 @@ export class PayService implements OnModuleInit {
     const key = await this.keyFromToken(token);
     this.requireAbility(key, "payment:checkout");
     const returnHosts = key.webhookUrl ? [new URL(key.webhookUrl).hostname] : [];
-    const checkout = await this.createCheckout(key.ownerId, returnHosts.length ? {
+    const checkout = await this.createCheckout(key.ownerId, {
       ...input,
-      successUrl: returnHostAllowed(input.successUrl, returnHosts) || undefined,
-      cancelUrl: returnHostAllowed(input.cancelUrl, returnHosts) || undefined,
-    } : input);
+      successUrl: merchantReturnUrl(input.successUrl, returnHosts) || undefined,
+      cancelUrl: merchantReturnUrl(input.cancelUrl, returnHosts) || undefined,
+    });
     return {
       publicId: checkout.publicId,
       status: checkout.status,
@@ -3400,10 +3402,11 @@ export class PayService implements OnModuleInit {
     if (!isPaymentSender(sender) || isOtpMessage(body) || looksLikeDebit(body) || !isCreditMessage(body)) return null;
     const paidAmount = parsePaidAmount(body);
     const smsRef = readTrxId(body);
-    const found = await this.prisma.checkout.findMany({
-      where: { ownerId, status: { in: ["waiting", "pending"] }, expiresAt: { gt: new Date() } },
+    const now = new Date();
+    const found = (await this.prisma.checkout.findMany({
+      where: { ownerId, status: { in: ["waiting", "pending"] }, expiresAt: { gt: now } },
       include: { method: true },
-    });
+    })).filter((row) => checkoutStillOpen(row.status, row.expiresAt, now));
     const waiting = source === "bkash_portal" ? found : found.filter((row) => methodSmsOn(row.methodId, prefs));
     const claimed = new Set(
       (
@@ -3415,7 +3418,7 @@ export class PayService implements OnModuleInit {
         .map((row) => (row.providerRef ?? "").toUpperCase())
         .filter(Boolean),
     );
-    if (smsRef && claimed.has(smsRef)) return null;
+    if (smsRef && trxAlreadyUsed(claimed, smsRef)) return null;
     const named = smsRef
       ? waiting.find((row) => (row.providerRef ?? "").toUpperCase() === smsRef && senderFitsMethod(sender, body, row.method?.label ?? "") && smsStillDecides(row.method))
       : undefined;
@@ -3436,7 +3439,7 @@ export class PayService implements OnModuleInit {
       if (!senderFitsMethod(sender, body, method?.label ?? "")) return false;
       const stored = (row.providerRef ?? "").toUpperCase();
       if (stored && smsRef && stored !== smsRef) return false;
-      if (!stored || !bodyHasRef(body, stored) || claimed.has(stored)) return false;
+      if (!stored || !bodyHasRef(body, stored) || trxAlreadyUsed(claimed, stored)) return false;
       if ((source !== "bkash_portal" || portalShowsPayer(body)) && method?.askPayerNumber !== false && senderNumberOk(row.payerAccount ?? "") && !senderInNotice(row.payerAccount ?? "", body)) return false;
       return paidAmount !== null && amountFits(paidAmount, payable, under, over);
     });

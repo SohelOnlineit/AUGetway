@@ -1,15 +1,14 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import type { Request } from "express";
 import { DESK_COOKIE, readCookie, tokenFingerprint } from "./desk-cookie";
+import { deskSessionLifetimeOk, handsetMayCall, mainAdminMayUseDesk } from "./desk-rules";
 import { PrismaService } from "./prisma.service";
 import { tokenDevice } from "./desk-device";
 import { currentRequest } from "./request-context";
 import { sessionStamp } from "./session";
 
 export type DeskSession = { sub: string; email: string; actor?: string; stamp?: string; epoch?: number; device: "desk" | "handset" };
-
-const DESK_MAX_LIFE_SECONDS = 12 * 60 * 60;
 
 @Injectable()
 export class DeskGuard implements CanActivate {
@@ -30,8 +29,7 @@ export class DeskGuard implements CanActivate {
       const actor = payload.actor || payload.sub;
       if (!actor || !payload.stamp) throw new UnauthorizedException("Sign in required");
       const device = tokenDevice(payload);
-      const life = (payload.exp ?? 0) - (payload.iat ?? 0);
-      if (device === "desk" && life > DESK_MAX_LIFE_SECONDS) throw new UnauthorizedException("Sign in required");
+      if (!deskSessionLifetimeOk(device, payload.exp, payload.iat)) throw new UnauthorizedException("Sign in required");
       const user = await this.prisma.deskUser.findUnique({
         where: { id: actor },
         select: { id: true, deskId: true, passwordHash: true, sessionEpoch: true },
@@ -42,8 +40,12 @@ export class DeskGuard implements CanActivate {
       }
       if (device === "desk" && (payload.epoch ?? 0) !== user.sessionEpoch) throw new UnauthorizedException("Sign in required");
       const path = (request.originalUrl || request.url || "").split("?")[0] ?? "";
-      if (device === "handset" && !path.includes("/handset/")) {
-        throw new UnauthorizedException("This phone sign-in cannot open the desk");
+      if (!handsetMayCall(device, path)) throw new UnauthorizedException("This phone sign-in cannot open the desk");
+      if (device === "desk" && !user.deskId && process.env.TWO_FACTOR_OFF !== "1") {
+        const second = await this.prisma.twoFactor.findUnique({ where: { userId: user.id }, select: { enabled: true } });
+        if (!mainAdminMayUseDesk({ device, mainAdmin: true, twoFactorOn: second?.enabled === true, emergencyOff: false, path })) {
+          throw new ForbiddenException("Turn on two-factor sign-in before using the desk.");
+        }
       }
       if (device === "handset") {
         const info = currentRequest();

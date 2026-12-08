@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Fraunces, Figtree } from "next/font/google";
 import "./globals.css";
 
@@ -12,11 +13,12 @@ export const metadata: Metadata = {
 
 const themeBoot = `(function(){try{var pref=localStorage.getItem("uniqpay_theme");var light=pref==="LIGHT";var root=document.documentElement;root.setAttribute("data-theme",light?"light":"dark");root.style.colorScheme=light?"light":"dark";}catch(e){}})();`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${display.variable} ${body.variable}`}>
-        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBoot }} />
         {children}
       </body>
     </html>

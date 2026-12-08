@@ -140,6 +140,12 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    if (!user || user.role !== "owner" || user.twoFactor !== false) return;
+    if (pathname === "/admin/account") return;
+    router.replace("/admin/account");
+  }, [user, pathname, router]);
+
+  useEffect(() => {
     let stop = false;
     async function load() {
       try {

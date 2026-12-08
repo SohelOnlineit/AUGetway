@@ -56,6 +56,21 @@ export default function SmsGatewayPage() {
   const [removing, setRemoving] = useState<Handset | null>(null);
   const [busy, setBusy] = useState(false);
 
+  async function signOutPhones() {
+    if (busy || rows.length === 0) return;
+    if (!window.confirm("Sign out every payment phone? Each phone must sign in again.")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/desk/handsets/revoke-all", { method: "POST" });
+      load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not sign out the phones");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function load() {
     api<Handset[]>("/desk/handsets").then(setRows).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load devices"));
   }
@@ -194,6 +209,7 @@ export default function SmsGatewayPage() {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search devices" aria-label="Search" />
           </label>
+          <button type="button" disabled={busy || rows.length === 0} onClick={() => void signOutPhones()}>Sign out every phone</button>
         </div>
         {error ? <p className="error dev-error">{error}</p> : null}
         <div className="dev-body">

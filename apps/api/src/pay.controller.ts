@@ -82,7 +82,7 @@ export class PayController {
   @Post("auth/logout")
   @UseGuards(DeskGuard)
   async logout(@Req() request: DeskRequest, @Res({ passthrough: true }) response: Response) {
-    clearDeskCookie(response);
+    clearDeskCookie(response, request);
     return this.pay.logout(request.desk.actor || request.desk.sub);
   }
 
@@ -342,6 +342,13 @@ export class PayController {
   saveHandset(@Req() request: DeskRequest, @Param("id") id: string, @Body() body: HandsetDto) {
     requireMainAdmin(request, "payment phones");
     return this.pay.saveHandset(request.desk.sub, id, body);
+  }
+
+  @Post("desk/handsets/revoke-all")
+  @UseGuards(DeskGuard)
+  revokeAllHandsets(@Req() request: DeskRequest) {
+    requireMainAdmin(request, "payment phones");
+    return this.pay.revokeAllHandsets(request.desk.sub);
   }
 
   @Post("desk/handsets/:id/revoke")

@@ -77,6 +77,15 @@ export async function publicHttpUrl(value: string | undefined) {
 }
 
 /** Return and cancel URLs must sit on a host this merchant already uses. */
+/**
+ * A merchant return address is allowed only on that merchant's webhook host.
+ * With no webhook host there is no allowlist, so the customer stays on this gateway's own page.
+ */
+export function merchantReturnUrl(value: string | undefined, allowedHosts: string[]): string {
+  if (allowedHosts.length === 0) return "";
+  return returnHostAllowed(value, allowedHosts);
+}
+
 export function returnHostAllowed(value: string | undefined, allowedHosts: string[]): string {
   const url = browserHttpUrl(value);
   if (!url) return "";

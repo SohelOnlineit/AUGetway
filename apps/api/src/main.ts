@@ -7,6 +7,9 @@ import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { needsPictureBody, pictureBodyLimit, smallBodyLimit } from "./body-limit";
 import { PrismaService } from "./prisma.service";
+import { DESK_COOKIE, readCookie } from "./desk-cookie";
+import { deskWriteAllowed } from "./desk-rules";
+import { isLoopback, normalizeAddress } from "./limits";
 import { clientAddress } from "./rate-limit";
 import { describeRequest, pickHostHeader, runWithRequest } from "./request-context";
 import { customerApiPath, networkMayEnter } from "./site-gate";
@@ -28,6 +31,24 @@ async function bootstrap() {
     (needsPictureBody(request.method, request.path) ? pictureJson : smallJson)(request, response, next),
   );
   app.use(urlencoded({ extended: true, limit: "100kb" }));
+  // The desk cookie is SameSite=Strict. This also refuses a state-changing request that
+  // carries the cookie but comes from another site. The phone and shop keys do not send it.
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const peer = normalizeAddress(request.socket.remoteAddress || "");
+    const forwardedHost = peer && isLoopback(peer) ? request.header("x-forwarded-host") : "";
+    if (deskWriteAllowed({
+      method: request.method,
+      hasDeskCookie: Boolean(readCookie(request.header("cookie"), DESK_COOKIE)),
+      origin: request.header("origin"),
+      referer: request.header("referer"),
+      host: request.header("host"),
+      forwardedHost,
+    })) {
+      next();
+      return;
+    }
+    response.status(403).json({ message: "This request was refused." });
+  });
   // A customer paying, a shop using its key, and the phone app stay open. The front page, sign-in,
   // and the desk open only from the office block or an address saved under Allowed addresses.
   const prisma = app.get(PrismaService);

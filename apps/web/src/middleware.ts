@@ -10,11 +10,49 @@ function visitorAddress(request: NextRequest): string {
   return forwarded ?? "";
 }
 
-function refused() {
-  return new NextResponse("This network is not allowed.", {
-    status: 403,
-    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+const dev = process.env.NODE_ENV !== "production";
+
+function contentSecurityPolicy(nonce: string) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' https://challenges.cloudflare.com${dev ? " ws: wss:" : ""}`,
+    "frame-src https://challenges.cloudflare.com",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+function nextWithCsp(request: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
+
+function textWithCsp(body: string, status: number) {
+  return new NextResponse(body, {
+    status,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+      "Content-Security-Policy": contentSecurityPolicy(btoa(crypto.randomUUID())),
+    },
   });
+}
+
+function refused() {
+  return textWithCsp("This network is not allowed.", 403);
 }
 
 /** The office block is decided here. Any extra address saved on the desk is asked of the API. */
@@ -46,17 +84,14 @@ function isPayDesignPreview(pathname: string) {
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (process.env.NODE_ENV === "production" && isPayDesignPreview(pathname)) {
-    return new NextResponse("Not Found", {
-      status: 404,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
-    });
+    return textWithCsp("Not Found", 404);
   }
-  if (isCustomerPage(pathname)) return NextResponse.next();
+  if (isCustomerPage(pathname)) return nextWithCsp(request);
   const address = visitorAddress(request);
   // Local next dev has no nginx, so there is no visitor address. A live request always has one.
-  if (!address) return process.env.NODE_ENV === "production" ? refused() : NextResponse.next();
-  if (isOfficeNetwork(address) || isLocalNetwork(address)) return NextResponse.next();
-  if (await savedAddressAllowed(address)) return NextResponse.next();
+  if (!address) return process.env.NODE_ENV === "production" ? refused() : nextWithCsp(request);
+  if (isOfficeNetwork(address) || isLocalNetwork(address)) return nextWithCsp(request);
+  if (await savedAddressAllowed(address)) return nextWithCsp(request);
   return refused();
 }
 
