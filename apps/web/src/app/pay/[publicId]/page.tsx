@@ -385,6 +385,9 @@ export default function PayPage() {
 
   return (
     <main className="ck-page">
+      <style>{`
+        .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 14px; }
+      `}</style>
       <section className="ck-card">
         {showPicker || onVerify ? (
           <header className="ck-mhead">
