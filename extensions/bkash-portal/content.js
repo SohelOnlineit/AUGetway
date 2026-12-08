@@ -98,6 +98,7 @@ async function readPage() {
 }
 
 const LOGIN_WAIT_KEY = "augetway-bkash-login-at";
+const LOGIN_AFTER_REFRESH_MS = 5000;
 let loginTimer = 0;
 
 function clickLogin() {
@@ -110,6 +111,16 @@ function scheduleLogin(waitMs) {
     sessionStorage.removeItem(LOGIN_WAIT_KEY);
     clickLogin();
   }, waitMs);
+}
+
+/** A payment request refreshed this tab. Click Log In once 5 seconds have passed since that refresh. */
+function loginAfterRefresh() {
+  portalSend({ type: "take-armed-login" }, (response) => {
+    if (response?.armed !== true) return;
+    const started = typeof performance !== "undefined" && performance.timeOrigin ? performance.timeOrigin : Date.now();
+    const wait = Math.max(0, LOGIN_AFTER_REFRESH_MS - (Date.now() - started));
+    scheduleLogin(wait);
+  });
 }
 
 function beginLogin() {
@@ -200,6 +211,6 @@ const portalTick = window.setInterval(() => {
 
 portalSend({ type: "portal-config" }, (cfg) => {
   if (cfg?.enabled !== true) return;
-  if (onLoginPage()) resumeLoginWait();
-  else readPage();
+  loginAfterRefresh();
+  if (!onLoginPage()) readPage();
 });

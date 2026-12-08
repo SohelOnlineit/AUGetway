@@ -199,14 +199,10 @@ async function look() {
     await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
     return;
   }
-  // Same sequence for every request: refresh, wait 5 seconds, then click Log In.
-  await chrome.storage.local.set({ watch: decision.state });
-  if (decision.action === "refresh-login") {
-    const reloaded = await reloadTab(tab.id);
-    if (!reloaded) return;
-    await delay(LOGIN_AFTER_REFRESH_MS);
-    await signIntoBkash(tab.id);
-  }
+  // Refresh now. The reloaded page waits 5 seconds, then asks for the Log In click.
+  // The wait stays on the page: a service worker is put to sleep during a 5 second timer.
+  await chrome.storage.local.set({ watch: decision.state, armedLogin: Date.now() });
+  if (decision.action === "refresh-login") await reloadTab(tab.id);
   } finally {
     looking = false;
   }
@@ -251,6 +247,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "portal-tick" && portalTab(sender)) {
     look();
     return;
+  }
+  if (message?.type === "take-armed-login" && portalTab(sender)) {
+    chrome.storage.local.get({ armedLogin: 0 }).then(async (stored) => {
+      const armed = Number(stored.armedLogin) > 0;
+      if (armed) await chrome.storage.local.set({ armedLogin: 0 });
+      sendResponse({ armed });
+    }).catch(() => sendResponse({ armed: false }));
+    return true;
   }
   if (message?.type === "arm-login" && portalTab(sender) && sender.tab?.id) {
     chrome.storage.local.get({ rest: false }).then((stored) => {
@@ -572,8 +576,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.13") {
-    await chrome.storage.local.set({ build: "1.2.13" });
+  if (stored.build !== "1.2.14") {
+    await chrome.storage.local.set({ build: "1.2.14" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();
