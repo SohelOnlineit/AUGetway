@@ -321,11 +321,14 @@ export default function PayPage() {
     );
   }
   function trxRow() {
+    const orderNumber = (card?.shopOrder || "").replace(/^#/, "").trim();
+    const shown = orderNumber ? `#${orderNumber}` : (reference ? shortId(reference) : "…");
+    const copyText = orderNumber || reference;
     return (
       <div className="ck-trx-row">
-        <span>Trx ID:</span>
-        <strong>{reference ? shortId(reference) : "…"}</strong>
-        <button type="button" className="ck-icon-btn" aria-label="Copy transaction id" onClick={() => reference && flashCopy("trx", reference)}>
+        <span>{orderNumber ? text(lang, "Order", "অর্ডার") : "Trx ID"}:</span>
+        <strong>{shown}</strong>
+        <button type="button" className="ck-icon-btn" aria-label={orderNumber ? "Copy order number" : "Copy transaction id"} onClick={() => copyText && flashCopy("trx", copyText)}>
           <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
         </button>
         {copied === "trx" ? <em>{text(lang, "Copied", "কপি")}</em> : null}
