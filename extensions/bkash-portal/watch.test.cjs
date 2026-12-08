@@ -4,8 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { portalShouldReload, portalMayWake, LOGIN_AFTER_REFRESH_MS } = require("./watch.js");
 
-test("Log In is clicked 5 seconds after the refresh, on the page and in the worker", () => {
-  assert.equal(LOGIN_AFTER_REFRESH_MS, 5000);
+test("Log In is clicked 8 seconds after the refresh, on the page and in the worker", () => {
+  assert.equal(LOGIN_AFTER_REFRESH_MS, 8000);
   const page = fs.readFileSync(path.join(__dirname, "content.js"), "utf8");
   const match = /const LOGIN_AFTER_REFRESH_MS = (\d+);/.exec(page);
   assert.ok(match, "content.js keeps its own copy of the wait");
@@ -59,4 +59,44 @@ test("a paid portal stays logged out until a new payment request arrives", () =>
 test("a watch saved by an older version does not refresh an ID it already handled", () => {
   const old = { key: "ABC12345@t1", attempts: 3, at: 1_000 };
   assert.equal(portalShouldReload(old, [{ trxId: "ABC12345", at: "t1" }], 90_000).action, "idle");
+});
+
+const { logoutPlan, logoutIsDue, LOGOUT_AFTER_PAID_MS, LOGOUT_AFTER_UNPAID_MS } = require("./watch.js");
+const MIN = 60 * 1000;
+
+test("a login with no verified payment logs out 10 minutes later", () => {
+  assert.equal(LOGOUT_AFTER_UNPAID_MS, 10 * MIN);
+  assert.deepEqual(logoutPlan(null, "login", 1000), { at: 1000 + 10 * MIN, why: "unpaid" });
+});
+
+test("a verified payment logs out 1 minute after it was verified", () => {
+  assert.equal(LOGOUT_AFTER_PAID_MS, MIN);
+  const login = logoutPlan(null, "login", 0);
+  assert.deepEqual(logoutPlan(login, "paid", 2 * MIN), { at: 3 * MIN, why: "paid" });
+});
+
+test("a second verified payment does not push the logout later", () => {
+  const paid = logoutPlan(null, "paid", 0);
+  assert.deepEqual(logoutPlan(paid, "paid", 30 * 1000), { at: MIN, why: "paid" });
+});
+
+test("a new login does not cancel a verified payment's 1-minute logout", () => {
+  const paid = logoutPlan(null, "paid", 0);
+  assert.deepEqual(logoutPlan(paid, "login", 20 * 1000), { at: MIN, why: "paid" });
+});
+
+test("a payment verified near the end of the 10 minutes keeps the earlier time", () => {
+  const login = logoutPlan(null, "login", 0);
+  assert.deepEqual(logoutPlan(login, "paid", 9.5 * MIN), { at: 10 * MIN, why: "paid" });
+});
+
+test("a new login after an unpaid one starts a fresh 10 minutes", () => {
+  const first = logoutPlan(null, "login", 0);
+  assert.deepEqual(logoutPlan(first, "login", 4 * MIN), { at: 14 * MIN, why: "unpaid" });
+});
+
+test("the logout is due only once its time has come", () => {
+  assert.equal(logoutIsDue(null, 5), false);
+  assert.equal(logoutIsDue({ at: 100, why: "paid" }, 99), false);
+  assert.equal(logoutIsDue({ at: 100, why: "paid" }, 100), true);
 });

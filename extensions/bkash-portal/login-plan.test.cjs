@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { loginPlan, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses } = require("./login-plan.js");
+const { loginPlan, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses, pressLogoutStep } = require("./login-plan.js");
 
 test("a finished Cloudflare check clicks Log In without a refresh", () => {
   assert.deepEqual(loginPlan("success"), { action: "click", waitMs: 200 });
@@ -160,4 +160,25 @@ test("mouse presses that reach the page are counted, with one listener however o
   listeners[0].fn();
   listeners[0].fn();
   assert.equal(count(view), 2);
+});
+
+function logoutNode(text, left = 20, width = 120) {
+  const node = { innerText: text, clicks: 0, getAttribute: () => null, getBoundingClientRect: () => ({ left, width }) };
+  node.closest = () => null;
+  node.click = () => { node.clicks += 1; };
+  return node;
+}
+
+test("the page logout press opens the sidebar Logout, then presses Yes, Logout", () => {
+  const menu = logoutNode("Logout");
+  const far = logoutNode("Logout", 900, 60);
+  const doc = { querySelectorAll: () => [logoutNode("Dashboard"), far, menu] };
+  assert.equal(vm.runInNewContext(`(${pressLogoutStep.toString()})(document)`, { document: doc }), "menu");
+  assert.equal(menu.clicks, 1);
+  assert.equal(far.clicks, 0, "a Logout on the right side of the page is not the sidebar one");
+  const yes = logoutNode("Yes, Logout", 500);
+  const confirmDoc = { querySelectorAll: () => [menu, yes] };
+  assert.equal(pressLogoutStep(confirmDoc), "confirm");
+  assert.equal(yes.clicks, 1);
+  assert.equal(pressLogoutStep({ querySelectorAll: () => [logoutNode("Dashboard")] }), "missing");
 });

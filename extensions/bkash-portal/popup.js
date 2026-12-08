@@ -76,6 +76,9 @@ function showActivity(activity) {
   if (a.step) rows.push(["Now", a.step, ""]);
   rows.push(["Refresh", a.refreshAt ? `${clock(a.refreshAt)}${Array.isArray(a.refreshFor) && a.refreshFor.length ? ` for ${a.refreshFor.join(", ")}` : ""}` : "none yet", ""]);
   rows.push(["Log In", a.loginAt ? `${clock(a.loginAt)}: ${a.login}` : "none yet", /failed/i.test(a.login || "") ? "bad" : ""]);
+  const logoutWhy = a.logoutWhy === "paid" ? "payment verified, 1 minute" : "no payment verified, 10 minutes after Log In";
+  if (a.logoutDoneAt) rows.push(["Log out", `${clock(a.logoutDoneAt)}: done (${logoutWhy})`, "ok"]);
+  else if (a.logoutPlanAt) rows.push(["Log out", `at ${clock(a.logoutPlanAt)} (${logoutWhy})`, ""]);
   list.replaceChildren(...rows.flatMap(([term, text, kind]) => {
     const dt = document.createElement("dt");
     dt.textContent = term;
@@ -111,5 +114,5 @@ document.querySelector("#save").addEventListener("click", async () => {
   }
   key.value = "";
   saved.textContent = "সিক্রেট সেভ হয়েছে। এই ঘরে আর দেখা যায় না।";
-  show(enabled.checked ? "On. A payment request refreshes the bKash page once, then clicks Log In after 5 seconds." : "Saved. Sending is off.", "ok");
+  show(enabled.checked ? "On. A payment request refreshes the bKash page once, then clicks Log In after 8 seconds." : "Saved. Sending is off.", "ok");
 });

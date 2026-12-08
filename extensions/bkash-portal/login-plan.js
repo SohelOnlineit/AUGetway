@@ -98,4 +98,30 @@ function countMousePresses(view) {
   return view.__auMousePresses;
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { loginPlan, cloudflareState, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses };
+/**
+ * Presses the next logout step from inside the page: "Yes, Logout" on the confirm window if it is open,
+ * otherwise the sidebar Logout. Used when the mouse click did not work. Returns the step pressed.
+ */
+function pressLogoutStep(doc) {
+  function label(el) {
+    return String(el.innerText || el.getAttribute("aria-label") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim();
+  }
+  function press(el) {
+    (el.closest("button, a, [role='button'], li") || el).click();
+  }
+  const nodes = [...doc.querySelectorAll("button, a, [role='button'], li, span, div, p")];
+  const confirm = nodes.find((el) => /^yes,?\s*log\s*out$/i.test(label(el)));
+  if (confirm) {
+    press(confirm);
+    return "confirm";
+  }
+  const menus = nodes.filter((el) => /^log\s*out$/i.test(label(el)) && el.getBoundingClientRect().left < 420);
+  menus.sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+  if (!menus[0]) return "missing";
+  press(menus[0]);
+  return "menu";
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { loginPlan, cloudflareState, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton, countMousePresses, pressLogoutStep };
+}
