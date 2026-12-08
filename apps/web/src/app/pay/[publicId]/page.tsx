@@ -393,6 +393,7 @@ export default function PayPage() {
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
+          .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; }
           .ck-amount-one > strong { font-size: 36px; }
           .ck-amount-one > strong span { font-size: 18px; }
         }
@@ -405,7 +406,7 @@ export default function PayPage() {
             <span className="ck-step">{onVerify ? text(lang, "Step 2 of 2", "ধাপ ২ / ২") : text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
             {trxRow()}
             <ThemeToggle />
-            <h2>{onVerify ? card?.method?.label : text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
+            <h2 className={onVerify ? "ck-mhead-pay" : undefined}>{onVerify ? card?.method?.label : text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
           </header>
         ) : null}
         <aside className="ck-side">
