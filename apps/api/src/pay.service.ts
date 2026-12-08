@@ -21,7 +21,7 @@ import { DESK_TOKEN_SECONDS } from "./desk-cookie";
 import { phoneKeyPresented } from "./desk-device";
 import { hashPhoneKey, newPhoneKey } from "./phone-key";
 import { webhookHeaders } from "./webhook-sign";
-import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
+import { attemptsLeft, portalLookAllowed, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
 import { merchantMaySendSms } from "./sms-access";
 import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments, settlePortalWants } from "./portal-bkash";
@@ -2491,13 +2491,16 @@ export class PayService implements OnModuleInit {
     const matched = Boolean(fit) && !senderBlocked && !balanceBlocked;
     if (!matched) {
       if (options?.watch) return false;
-      if (service === "bkash" && prefs.verifyPortal !== "0") await this.notePortalWant(row.ownerId, providerRef, row.id);
       await this.reserveReference(row.ownerId, row.id, providerRef, { payerAccount });
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
         data: { proofTries: { increment: 1 } },
         select: { proofTries: true },
       });
+      // Only the order's first three ids refresh and sign in bKash; a fourth wrong id cannot keep it signed in.
+      if (service === "bkash" && prefs.verifyPortal !== "0" && portalLookAllowed(updated.proofTries)) {
+        await this.notePortalWant(row.ownerId, providerRef, row.id);
+      }
       if (unmatchedAttempt(updated.proofTries) === "retry") {
         throw new BadRequestException(`TRX_MISS:${attemptsLeft(updated.proofTries)}`);
       }
