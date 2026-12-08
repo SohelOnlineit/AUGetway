@@ -386,14 +386,15 @@ export default function PayPage() {
     <main className="ck-page">
       <style>{`
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 14px; }
-        .ck-amount-one { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; }
-        .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase; }
-        .ck-amount-one > strong { display: flex; align-items: baseline; gap: 8px; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; flex-shrink: 0; }
-        .ck-amount-one > strong span { color: var(--brand); font-size: 16px; font-weight: 600; }
+        .ck-amount-one { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
+        .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
+        .ck-amount-one > strong { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 42px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--fg); }
+        .ck-amount-one > strong span { color: var(--brand); font-size: 20px; font-weight: 650; letter-spacing: 0; }
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
-          .ck-amount-one > strong { font-size: 22px; }
+          .ck-amount-one > strong { font-size: 36px; }
+          .ck-amount-one > strong span { font-size: 18px; }
         }
       `}</style>
       <section className="ck-card">
