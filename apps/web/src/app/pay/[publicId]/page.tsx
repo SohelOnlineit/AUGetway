@@ -274,7 +274,6 @@ export default function PayPage() {
   const showPicker = !card || card.status === "open" || (card.status === "waiting" && picking);
   const onVerify = Boolean(card && !showPicker && card.method && (card.status === "waiting" || card.status === "pending"));
   const amount = card ? moneyText(card.payable) : "0.00";
-  const subtotal = card ? moneyText(card.amount) : "0.00";
   const currency = card?.currency || card?.site?.currency || "BDT";
   const symbol = card?.site?.currencySymbol || "";
   const reference = card?.reference || card?.publicId || "";
@@ -387,9 +386,14 @@ export default function PayPage() {
     <main className="ck-page">
       <style>{`
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 14px; }
+        .ck-amount-one { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; }
+        .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase; }
+        .ck-amount-one > strong { display: flex; align-items: baseline; gap: 8px; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; flex-shrink: 0; }
+        .ck-amount-one > strong span { color: var(--brand); font-size: 16px; font-weight: 600; }
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
+          .ck-amount-one > strong { font-size: 22px; }
         }
       `}</style>
       <section className="ck-card">
@@ -413,13 +417,11 @@ export default function PayPage() {
             </div>
 
             <div className="ck-amount">
-              <p>{text(lang, "Payable amount", "পরিশোধযোগ্য পরিমাণ")}</p>
-              <strong>{symbol ? priced(amount) : <>{amount} <span>{currency}</span></>}</strong>
-              {card?.site?.checkoutNote ? <p className="ck-site-note">{card.site.checkoutNote}</p> : null}
-              <div className="ck-break">
-                <div><span>{text(lang, "Subtotal", "সাবটোটাল")}</span><b>{priced(subtotal)}</b></div>
-                <div className="total"><span>{text(lang, "Total", "সর্বমোট")}</span><b>{priced(amount)}</b></div>
+              <div className="ck-amount-one">
+                <span>{text(lang, "Payable amount", "পরিশোধযোগ্য পরিমাণ")}</span>
+                <strong>{symbol ? priced(amount) : <>{amount} <span>{currency}</span></>}</strong>
               </div>
+              {card?.site?.checkoutNote ? <p className="ck-site-note">{card.site.checkoutNote}</p> : null}
             </div>
           </div>
           <div className="ck-tools">
