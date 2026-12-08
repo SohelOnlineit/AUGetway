@@ -130,9 +130,6 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
       }));
     }
     window.addEventListener("uniqpay-account", onAccount);
-    api<{ prefs: Record<string, string> }>("/desk/settings?light=1")
-      .then((row) => setAdminMode(row.prefs.themeMode ?? ""))
-      .catch(() => undefined);
     // The name, logo and colour of the address this desk was opened on (pay.uniqbd.com or pay.amarpin.com).
     api<PublicSite>("/public/site")
       .then((card) => setSite({ ...card, checkoutTheme: "" }))
@@ -149,7 +146,13 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   }, [user, pathname, router]);
 
   useEffect(() => {
+    if (!user) return;
+    const locked = user.twoFactor === false && (user.role === "owner" || user.staffTwoFactorRequired === true);
+    if (locked) return;
     let stop = false;
+    api<{ prefs: Record<string, string> }>("/desk/settings?light=1")
+      .then((row) => { if (!stop) setAdminMode(row.prefs.themeMode ?? ""); })
+      .catch(() => undefined);
     async function load() {
       try {
         const row = await api<{ portalOnline?: boolean }>("/desk/summary");
@@ -164,7 +167,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
       stop = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     applySiteChrome(site, { adminMode });

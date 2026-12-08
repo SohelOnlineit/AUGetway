@@ -64,7 +64,9 @@ export class DeskGuard implements CanActivate {
       request.desk = { sub: deskId, email: payload.email, actor: user.id, stamp: payload.stamp, epoch: user.sessionEpoch, device, hid };
       return true;
     } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
+      // The two-factor lock is a 403. Turning it into 401 makes the website sign the person out,
+      // the sign-in page sends them back, and the desk pages jump forever.
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
       throw new UnauthorizedException("Sign in required");
     }
   }

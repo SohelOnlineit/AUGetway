@@ -39,8 +39,11 @@ export default function DeskGatePage() {
     api<PublicSite>("/public/site").then(setSite).catch(() => undefined);
   }, []);
   useEffect(() => {
-    api("/auth/me")
-      .then(() => router.replace("/admin"))
+    api<{ role?: string; twoFactor?: boolean; staffTwoFactorRequired?: boolean }>("/auth/me")
+      .then((row) => {
+        const locked = row.twoFactor === false && (row.role === "owner" || row.staffTwoFactorRequired === true);
+        router.replace(locked ? "/admin/account" : "/admin");
+      })
       .catch(() => clearToken());
   }, [router]);
   useEffect(() => {

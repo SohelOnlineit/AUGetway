@@ -21,11 +21,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     // When the server no longer accepts the desk cookie, go to the sign-in page
     // instead of leaving every screen showing "Sign in required". A slow or failed connection is not a sign-out.
-    if (response.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/login") && !path.startsWith("/auth/logout")) {
+    const message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
+    const twoFactorLock = typeof message === "string" && message.includes("two-factor");
+    if (response.status === 401 && !twoFactorLock && typeof window !== "undefined" && !path.startsWith("/auth/login") && !path.startsWith("/auth/logout")) {
       clearToken();
       if (!window.location.pathname.startsWith("/au")) window.location.assign("/au");
     }
-    const message = Array.isArray(data.message) ? data.message.join(", ") : data.message;
     throw new Error(message || "Request failed");
   }
   return data as T;
