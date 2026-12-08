@@ -396,7 +396,7 @@ export default function PayPage() {
             <span className="ck-step">{onVerify ? text(lang, "Step 2 of 2", "ধাপ ২ / ২") : text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
             {trxRow()}
             <ThemeToggle />
-            <h2>{onVerify ? card?.method?.label : text(lang, "Payment options", "পেমেন্ট মাধ্যমসমূহ")}</h2>
+            <h2>{onVerify ? card?.method?.label : text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
           </header>
         ) : null}
         <aside className="ck-side">
@@ -431,7 +431,7 @@ export default function PayPage() {
             <div className="ck-picker">
               <header>
                 {cartButton()}
-                <h2>{text(lang, "Payment options", "পেমেন্ট মাধ্যমসমূহ")}</h2>
+                <h2>{text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
                 <span className="ck-step">{text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
               </header>
               {showMethodTabs ? <div className="ck-tabs">
