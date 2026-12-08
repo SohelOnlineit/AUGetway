@@ -76,7 +76,7 @@ function showActivity(activity) {
   if (a.step) rows.push(["Now", a.step, ""]);
   rows.push(["Refresh", a.refreshAt ? `${clock(a.refreshAt)}${Array.isArray(a.refreshFor) && a.refreshFor.length ? ` for ${a.refreshFor.join(", ")}` : ""}` : "none yet", ""]);
   rows.push(["Log In", a.loginAt ? `${clock(a.loginAt)}: ${a.login}` : "none yet", /failed/i.test(a.login || "") ? "bad" : ""]);
-  const logoutWhy = a.logoutWhy === "paid" ? "payment verified, 1 minute" : "no payment verified, 10 minutes after Log In";
+  const logoutWhy = a.logoutWhy === "paid" ? "payment verified, 1 minute" : "10 minutes after the last Log In";
   if (a.logoutDoneAt) rows.push(["Log out", `${clock(a.logoutDoneAt)}: done (${logoutWhy})`, "ok"]);
   else if (a.logoutPlanAt) rows.push(["Log out", `at ${clock(a.logoutPlanAt)} (${logoutWhy})`, ""]);
   list.replaceChildren(...rows.flatMap(([term, text, kind]) => {

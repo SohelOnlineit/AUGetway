@@ -52,7 +52,12 @@ function portalShouldReload(state, wants, now) {
   return { action: "refresh-login", state: { key: [...done, ...fresh].slice(-40).join(","), at: now }, fresh };
 }
 
-/** A verified payment logs bKash out this long after it was verified. */
+/**
+ * Off: a verified payment does not log bKash out; it logs out 10 minutes after the last Log In.
+ * Set to true to log out 1 minute after a verified payment again.
+ */
+var LOGOUT_ON_PAID = false;
+/** With LOGOUT_ON_PAID on, a verified payment logs bKash out this long after it was verified. */
 var LOGOUT_AFTER_PAID_MS = 60 * 1000;
 /** With no verified payment (often a wrong transaction ID), bKash is logged out this long after the login. */
 var LOGOUT_AFTER_UNPAID_MS = 10 * 60 * 1000;
@@ -113,7 +118,7 @@ function logoutHeldUntil(hold, wants, now) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, deskCheckAllowed, logoutHeldUntil,
+    portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, deskCheckAllowed, logoutHeldUntil, LOGOUT_ON_PAID,
     LOGIN_AFTER_REFRESH_MS, REFRESH_LOGIN_GAP_MS, DESK_CHECK_GAP_MS, LOGOUT_AFTER_PAID_MS, LOGOUT_AFTER_UNPAID_MS,
     LOGOUT_HOLD_MS, LOGOUT_HOLD_LOGIN_MS,
   };

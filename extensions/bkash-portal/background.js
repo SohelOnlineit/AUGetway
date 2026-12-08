@@ -159,7 +159,7 @@ async function holdAfterPaid(rows) {
   });
 }
 
-/** bKash is signed in for a request: note it, and log out in 10 minutes unless a verified payment makes it 1 minute. */
+/** bKash is signed in for a request: note it, and log out 10 minutes after this Log In. */
 async function signedIn(note) {
   await noteActivity({ loginAt: Date.now(), login: note });
   // The logout hold for the last refresh now counts from this Log In, so bKash's list is read first.
@@ -168,6 +168,19 @@ async function signedIn(note) {
     await chrome.storage.local.set({ logoutHold: { ...logoutHold, loginAt: Date.now() } });
   }
   await planLogout("login");
+}
+
+/**
+ * A payment was verified. The 1 minute logout after a payment is off (LOGOUT_ON_PAID in watch.js),
+ * so bKash stays signed in and logs out 10 minutes after the last Log In.
+ */
+async function paymentVerified() {
+  if (LOGOUT_ON_PAID) {
+    await planLogout("paid");
+    await noteActivity({ step: "Payment verified. bKash logs out 1 minute later." });
+    return;
+  }
+  await noteActivity({ step: "Payment verified. bKash stays signed in until 10 minutes after the last Log In." });
 }
 
 /** Sets when bKash is logged out (see logoutPlan in watch.js) and shows it in the popup. */
@@ -225,10 +238,7 @@ async function look() {
   const tab = tabs.find((item) => item.active) || tabs[0];
   const mode = /\/login/i.test(tab?.url || "") ? "login" : "reload";
   await noteActivity({ checkAt: Date.now(), check: "ok", checkError: "", waiting: idsOf(wants), tab: tab?.id ? (mode === "login" ? "login page" : "signed in") : "not open" });
-  if (logout) {
-    await planLogout("paid");
-    await noteActivity({ step: "Payment verified. bKash logs out 1 minute later." });
-  }
+  if (logout) await paymentVerified();
   if (await logoutIfDue(wants)) return;
   if (logout) return;
   const gate = portalMayWake(fresh.rest === true, fresh.restKey, wants);
@@ -283,7 +293,8 @@ async function look() {
 }
 
 /**
- * The planned logout time has come (1 minute after a verified payment, or 10 minutes after the login
+ * The planned logout time has come (10 minutes after the last Log In; 1 minute after a payment only if
+ * LOGOUT_ON_PAID is on)
  * when nothing was verified). A failed logout is tried again 20 seconds later.
  */
 function tabOnLoginUrl(url) {
@@ -308,7 +319,7 @@ async function logoutIfDue(wants = null) {
 }
 
 async function logOutOnTime(tab, mode, plan) {
-  const why = plan?.why === "paid" ? "payment verified" : "no payment verified in 10 minutes";
+  const why = plan?.why === "paid" ? "payment verified" : "10 minutes after the last Log In";
   if (!tab?.id || mode === "login") {
     await chrome.storage.local.set({ logoutDue: null });
     await holdAfterPaid();
@@ -420,7 +431,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       (data) => {
         sendResponse({ ok: true, data });
         if (Number(data.paid ?? 0) > 0) {
-          void planLogout("paid").then(() => noteActivity({ step: "Payment verified. bKash logs out 1 minute later." }));
+          void paymentVerified();
         }
       },
       (error) => {
@@ -911,8 +922,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.23") {
-    await chrome.storage.local.set({ build: "1.2.23" });
+  if (stored.build !== "1.2.24") {
+    await chrome.storage.local.set({ build: "1.2.24" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

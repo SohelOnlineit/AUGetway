@@ -148,3 +148,11 @@ test("no refresh, or a Log In long after the refresh, gives no extra wait", () =
   const late = { at: 100_000, loginAt: 300_000, ids: ["NEWID123"] };
   assert.equal(logoutHeldUntil(late, [{ trxId: "NEWID123" }], 310_000), 0);
 });
+
+test("a verified payment no longer logs bKash out after 1 minute", () => {
+  const { LOGOUT_ON_PAID } = require("./watch.js");
+  assert.equal(LOGOUT_ON_PAID, false);
+  const bg = fs.readFileSync(path.join(__dirname, "background.js"), "utf8");
+  assert.equal((bg.match(/planLogout\("paid"\)/g) || []).length, 1, "only the switched-off branch plans a paid logout");
+  assert.match(bg, /if \(LOGOUT_ON_PAID\) \{\n    await planLogout\("paid"\)/);
+});
