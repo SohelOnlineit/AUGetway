@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { clearToken, readToken, saveToken } from "@/lib/token";
+import { clearToken } from "@/lib/token";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TurnstileField } from "@/components/turnstile-field";
 import { applySiteChrome, type PublicSite } from "@/lib/site";
@@ -39,17 +39,9 @@ export default function DeskGatePage() {
     api<PublicSite>("/public/site").then(setSite).catch(() => undefined);
   }, []);
   useEffect(() => {
-    const token = readToken();
-    if (!token) return;
-    api<{ accessToken?: string }>("/auth/me")
-      .then((row) => {
-        if (row.accessToken) saveToken(row.accessToken);
-        router.replace("/admin");
-      })
-      .catch((reason: unknown) => {
-        // The saved sign-in stays. Only a rejected token is dropped. A short network problem is not a sign-out.
-        if (readToken() && reason instanceof Error && reason.message === "Sign in required") clearToken();
-      });
+    api("/auth/me")
+      .then(() => router.replace("/admin"))
+      .catch(() => clearToken());
   }, [router]);
   useEffect(() => {
     applySiteChrome(site, { layout: true });
@@ -61,7 +53,7 @@ export default function DeskGatePage() {
     setPending(true);
     setError("");
     try {
-      const result = await api<{ accessToken: string }>("/auth/login", {
+      await api<{ user: { email: string } }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({
           email: String(form.get("email") ?? ""),
@@ -70,7 +62,7 @@ export default function DeskGatePage() {
           code: String(form.get("code") ?? "").trim() || undefined,
         }),
       });
-      saveToken(result.accessToken);
+      clearToken();
       router.push("/admin");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not sign in";

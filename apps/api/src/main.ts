@@ -14,9 +14,8 @@ import { SiteDomainService } from "./site-domain.service";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
-  // nginx is the only thing in front of this process. Trust exactly that one hop, so the visitor's
-  // address comes from nginx and a forged X-Forwarded-For from the visitor is ignored.
-  app.set("trust proxy", 1);
+  // Only nginx on this machine may supply the visitor address. See client-ip.ts.
+  app.set("trust proxy", "loopback");
   // Remember which website address this request came in on (pay.uniqbd.com, pay.amarpin.com, api.pay.amarpin.com),
   // so the brand and the payment links in the answer are those of that address. nginx sends the real Host header.
   app.use((request: Request, _response: Response, next: NextFunction) => {

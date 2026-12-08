@@ -76,6 +76,16 @@ export async function publicHttpUrl(value: string | undefined) {
   return url.toString();
 }
 
+/** Return and cancel URLs must sit on a host this merchant already uses. */
+export function returnHostAllowed(value: string | undefined, allowedHosts: string[]): string {
+  const url = browserHttpUrl(value);
+  if (!url) return "";
+  const host = new URL(url).hostname.toLowerCase();
+  const allowed = new Set(allowedHosts.map((item) => item.trim().toLowerCase()).filter(Boolean));
+  if (!allowed.has(host)) throw new BadRequestException("That return address is not allowed for this merchant");
+  return url;
+}
+
 export function browserHttpUrl(value: string | undefined) {
   const raw = (value ?? "").trim();
   if (!raw) return "";

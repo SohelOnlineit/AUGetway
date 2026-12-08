@@ -2,7 +2,6 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { saveToken } from "@/lib/token";
 import { TwoFactorBlock } from "@/components/two-factor-block";
 
 type Account = { name: string; email: string; role: string; twoFactor?: boolean };
@@ -71,11 +70,10 @@ export default function AccountPage() {
     setError("");
     setNote("");
     try {
-      const result = await api<{ accessToken: string; user: Account }>("/auth/account", {
+      const result = await api<{ user: Account }>("/auth/account", {
         method: "PATCH",
         body: JSON.stringify({ currentPassword, email: next, name: nextName, ...(newPassword ? { newPassword } : {}) }),
       });
-      saveToken(result.accessToken);
       setUser({ ...result.user, twoFactor: user.twoFactor });
       setName(result.user.name);
       setEmail(result.user.email);

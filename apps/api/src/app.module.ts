@@ -39,8 +39,8 @@ function jwtSecret() {
     JwtModule.register({
       global: true,
       secret: jwtSecret(),
-      // Sign-in lasts 10 years. PayService.login still marks the phone separately from the website.
-      signOptions: { expiresIn: "10y", algorithm: "HS256" },
+      // Desk cookies last 8 hours. The phone token is 30 days. PayService.session sets the real lifetime.
+      signOptions: { expiresIn: "8h", algorithm: "HS256" },
       verifyOptions: { algorithms: ["HS256"] },
     }),
   ],

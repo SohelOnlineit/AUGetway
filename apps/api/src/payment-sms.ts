@@ -16,25 +16,6 @@ const PAYMENT_SENDERS = [
   "Upay",
 ];
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function localDigits(value: string) {
-  const digits = value.replace(/\D/g, "");
-  return digits.startsWith("880") ? digits.slice(3) : digits;
-}
-
-function senderMatches(address: string, name: string) {
-  const needle = name.trim().toLowerCase();
-  const from = address.trim().toLowerCase();
-  if (!needle || !from) return false;
-  if (/^\d+$/.test(needle)) return localDigits(from) === needle;
-  if (from === needle) return true;
-  const word = new RegExp(`(^|[^a-z0-9])${escapeRegExp(needle)}([^a-z0-9]|$)`, "i");
-  return word.test(from);
-}
-
 export function isOtpMessage(body: string) {
   return /\botp\b/i.test(body) || /\bverification\s*code\b/i.test(body);
 }
@@ -44,10 +25,18 @@ export function isPersonalNumber(sender: string) {
   return /^01[3-9]\d{8}$/.test(digits) || /^8801[3-9]\d{8}$/.test(digits);
 }
 
+/** Official wallet sender id only. "bKash Help" or a personal number does not count. */
 export function isPaymentSender(sender: string) {
-  const from = sender.trim();
-  if (!from || isPersonalNumber(from)) return false;
-  return PAYMENT_SENDERS.some((name) => senderMatches(from, name));
+  const from = sender.trim().toLowerCase();
+  if (!from || isPersonalNumber(sender)) return false;
+  return PAYMENT_SENDERS.some((name) => {
+    if (/^\d+$/.test(name)) {
+      const digits = from.replace(/\D/g, "");
+      const local = digits.startsWith("880") ? digits.slice(3) : digits;
+      return local === name;
+    }
+    return from === name.toLowerCase();
+  });
 }
 
 function paymentSignals(body: string) {
@@ -210,8 +199,7 @@ export function bodyHasRef(body: string, ref: string) {
 export function acceptInboundSms(sender: string, body: string) {
   const text = body.trim();
   if (text.length < 4 || text.length > 500) return false;
-  if (isOtpMessage(text) || isPersonalNumber(sender)) return false;
+  if (!sender.trim() || isOtpMessage(text) || isPersonalNumber(sender) || !isPaymentSender(sender)) return false;
   const proof = paymentSignals(text);
-  if (!sender.trim() || isPaymentSender(sender)) return proof.trx || proof.amount;
-  return proof.trx && proof.amount;
+  return proof.trx || proof.amount;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import { clearToken, readToken, saveToken } from "@/lib/token";
+import { clearToken } from "@/lib/token";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { applySiteChrome, customBrand, type PublicSite } from "@/lib/site";
 
@@ -97,10 +97,6 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   const [portalOnline, setPortalOnline] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!readToken()) {
-      router.replace("/au");
-      return;
-    }
     const fresh = new URL(window.location.href);
     if (fresh.searchParams.has("fresh")) {
       fresh.searchParams.delete("fresh");
@@ -109,13 +105,11 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
     if (sessionStorage.getItem("uniqpay_cache_note") === "1") setCacheNote(true);
     api<{ name: string; email: string; role: string; twoFactor?: boolean; accessToken?: string }>("/auth/me")
       .then((row) => {
-        if (row.accessToken) saveToken(row.accessToken);
         setUser({ name: row.name, email: row.email, role: row.role, twoFactor: row.twoFactor });
         setReady(true);
       })
       .catch((reason: unknown) => {
-        // A 10-year sign-in is dropped only when the server rejects the token. A timeout or a 500 keeps it.
-        if (!readToken() || (reason instanceof Error && reason.message === "Sign in required")) {
+        if (reason instanceof Error && reason.message === "Sign in required") {
           clearToken();
           router.replace("/au");
           return;
@@ -146,7 +140,6 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (!readToken()) return;
     let stop = false;
     async function load() {
       try {
@@ -215,14 +208,15 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
     : [];
 
   function signOut() {
-    clearToken();
-    router.replace("/au");
+    void api("/auth/logout", { method: "POST" }).catch(() => undefined).finally(() => {
+      clearToken();
+      router.replace("/au");
+    });
   }
 
   function clearCache() {
     if (clearing) return;
     setClearing(true);
-    const token = readToken();
     if ("caches" in window) {
       void caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))).catch(() => undefined);
     }
@@ -231,7 +225,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
         .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
         .catch(() => undefined);
     }
-    if (token) saveToken(token);
+    clearToken();
     sessionStorage.setItem("uniqpay_cache_note", "1");
     const next = new URL(window.location.href);
     next.searchParams.set("fresh", String(Date.now()));

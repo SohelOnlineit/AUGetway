@@ -10,15 +10,18 @@ import {
 import { JwtService } from "@nestjs/jwt";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
-import { paidCoversPrice, paidFitsCheckout, toPoisha } from "./amount-window";
+import { paidFitsCheckout, toPoisha } from "./amount-window";
 import { SecretBox, secretBox } from "./secret-box";
 import { SiteDomainService } from "./site-domain.service";
 import { TwoFactorService } from "./two-factor.service";
+import { manualPaidMode } from "./manual-paid";
+import { currentRequest } from "./request-context";
+import { DESK_TOKEN_SECONDS } from "./desk-cookie";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
 import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
-import { browserHttpUrl, postPublicJson, publicHttpUrl } from "./public-url";
+import { browserHttpUrl, postPublicJson, publicHttpUrl, returnHostAllowed } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
 import { PaymentSecurityService } from "./payment-security.service";
 import { PrismaService } from "./prisma.service";
@@ -514,9 +517,13 @@ function parsePaidAmount(body: string) {
   return readPaidAmount(body);
 }
 
-function amountFits(paid: number, payable: number, _under: number, over: number) {
-  return paidCoversPrice(paid, payable, over);
+function amountFits(paid: number, payable: number, _under: number, _over: number) {
+  const left = toPoisha(paid);
+  const right = toPoisha(payable);
+  return left !== null && right !== null && left === right;
 }
+
+const webhookSent = new Set<string>();
 
 @Injectable()
 export class PayService implements OnModuleInit {
@@ -652,7 +659,7 @@ export class PayService implements OnModuleInit {
         data: {
           email,
           name,
-          ...(newPassword ? { passwordHash: await bcrypt.hash(newPassword, 12) } : {}),
+          ...(newPassword ? { passwordHash: await bcrypt.hash(newPassword, 12), sessionEpoch: { increment: 1 } } : {}),
         },
       });
       return this.session(updated);
@@ -1131,12 +1138,18 @@ export class PayService implements OnModuleInit {
     return this.checkoutCard(row, true);
   }
 
-  async setStatus(ownerId: string, id: string, status: "paid" | "failed", providerRef?: string) {
+  async setStatus(
+    ownerId: string,
+    id: string,
+    status: "paid" | "failed",
+    input?: { providerRef?: string; reason?: string; code?: string; isMainAdmin?: boolean; actorId?: string },
+  ) {
     const row = await this.prisma.checkout.findFirst({ where: { ownerId, publicId: id } });
     if (!row) throw new NotFoundException("Checkout not found");
     if (row.status === "paid") return this.publicPay(id);
-    const ref = normalizeTrxRef(providerRef ?? "");
-    if ((providerRef ?? "").trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
+    const typed = input?.providerRef ?? "";
+    const ref = normalizeTrxRef(typed);
+    if (typed.trim() && !ref) throw new BadRequestException("Enter the transaction ID from the payment message");
     if (status !== "paid") {
       const updated = await this.prisma.checkout.update({
         where: { id: row.id },
@@ -1146,7 +1159,25 @@ export class PayService implements OnModuleInit {
       this.notifyGateway(updated);
       return this.checkoutCard(updated, false);
     }
-    const nextRef = ref || row.providerRef || "";
+    const effective = ref || normalizeTrxRef(row.providerRef ?? "");
+    const twoFactor = effective ? "ok" : await this.twoFactor.verifyLogin(input?.actorId || ownerId, input?.code);
+    let mode: "trx" | "override";
+    try {
+      mode = manualPaidMode({
+        isMainAdmin: Boolean(input?.isMainAdmin),
+        providerRef: effective,
+        reason: input?.reason ?? "",
+        twoFactor,
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      if (code === "STAFF_NEEDS_TRX") throw new ForbiddenException("Enter the transaction ID. Only the main admin can approve without one.");
+      if (code === "REASON_REQUIRED") throw new BadRequestException("Write why this payment is being approved without a transaction ID.");
+      if (code === "TWO_FACTOR_OFF") throw new BadRequestException("Turn on two-factor sign-in before approving without a transaction ID.");
+      throw new BadRequestException("That code is wrong or was already used. Wait for the next code and try again.");
+    }
+    const nextRef = mode === "trx" ? effective : "";
+    const reason = (input?.reason ?? "").trim();
     const updated = await this.prisma.$transaction(async (tx) => {
       if (nextRef) await this.lockKey(tx, `${ownerId}:${nextRef}`);
       if (nextRef && await this.trxHeldByOther(tx, ownerId, nextRef, row.id)) {
@@ -1154,14 +1185,29 @@ export class PayService implements OnModuleInit {
       }
       const saved = await tx.checkout.updateMany({
         where: { id: row.id, status: { not: "paid" } },
-        data: { status: "paid", ...(ref ? { providerRef: ref } : {}) },
+        data: { status: "paid", ...(nextRef ? { providerRef: nextRef } : {}) },
       });
       if (saved.count !== 1) throw new BadRequestException("This checkout can no longer be changed");
       if (nextRef) await tx.spentTrx.createMany({ data: [{ ownerId, trxId: nextRef }], skipDuplicates: true });
+      if (mode === "override") {
+        await tx.paymentSecurityEvent.create({
+          data: {
+            ownerId,
+            checkoutId: row.id,
+            kind: "manual_override",
+            detail: JSON.stringify({
+              actorId: input?.actorId || ownerId,
+              amount: money(row.payable),
+              currency: row.currency,
+              reason,
+            }).slice(0, 2000),
+          },
+        });
+      }
       if (row.billId) await tx.bill.update({ where: { id: row.billId }, data: { status: "paid" } });
       return tx.checkout.findUniqueOrThrow({ where: { id: row.id }, include: { method: true } });
     });
-    this.notifyGateway(updated);
+    this.notifyGateway(updated, mode === "override" ? "manual_override" : undefined);
     return this.checkoutCard(updated, false);
   }
 
@@ -1259,6 +1305,8 @@ export class PayService implements OnModuleInit {
     this.requireAbility(key, "payment:checkout");
     const orderId = typeof input.metadata?.orderId === "string" ? input.metadata.orderId.trim() : "";
     if (orderId.length < 2 || orderId.length > 80) throw new BadRequestException("metadata.orderId is required");
+    const webhookUrl = input.webhook_url ? await publicHttpUrl(input.webhook_url) : "";
+    const returnHosts = webhookUrl ? [new URL(webhookUrl).hostname] : [];
     const row = await this.prisma.checkout.create({
       data: {
         publicId: publicId(),
@@ -1268,9 +1316,9 @@ export class PayService implements OnModuleInit {
         amount: input.amount,
         payable: input.amount,
         currency: "BDT",
-        successUrl: httpUrl(input.redirect_url) || null,
-        cancelUrl: httpUrl(input.cancel_url) || null,
-        webhookUrl: await publicHttpUrl(input.webhook_url),
+        successUrl: (returnHosts.length ? returnHostAllowed(input.redirect_url, returnHosts) : httpUrl(input.redirect_url)) || null,
+        cancelUrl: (returnHosts.length ? returnHostAllowed(input.cancel_url, returnHosts) : httpUrl(input.cancel_url)) || null,
+        webhookUrl,
         expiresAt: new Date(Date.now() + (await this.openMinutes(key.ownerId)) * 60 * 1000),
       },
     });
@@ -1296,15 +1344,27 @@ export class PayService implements OnModuleInit {
     };
   }
 
-  private notifyGateway(row: { ownerId: string; publicId: string; reference: string; amount: MoneyRow | number | string; webhookUrl: string; status: string }) {
+  private notifyGateway(
+    row: { ownerId: string; publicId: string; reference: string; amount: MoneyRow | number | string; webhookUrl: string; status: string },
+    source?: "manual_override",
+  ) {
     const url = row.webhookUrl.trim();
     if (!url) return;
     const status = row.status === "paid" ? "COMPLETED" : row.status === "failed" ? "FAILED" : "";
     if (!status) return;
+    const eventId = `${row.publicId}:${status}${source === "manual_override" ? ":manual_override" : ""}`;
+    if (webhookSent.has(eventId)) return;
+    webhookSent.add(eventId);
+    if (webhookSent.size > 5000) {
+      const oldest = webhookSent.values().next().value;
+      if (oldest) webhookSent.delete(oldest);
+    }
     const body = JSON.stringify({
       invoice_id: row.publicId,
       status,
       amount: money(row.amount),
+      event_id: eventId,
+      ...(source === "manual_override" ? { source: "manual_override" } : {}),
       metadata: { orderId: row.reference },
     });
     // With a signing secret saved in Settings, the shop can prove the call came from here (see webhook-sign.ts).
@@ -2451,14 +2511,14 @@ export class PayService implements OnModuleInit {
     const existing = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
     if (existing) {
       if (existing.ownerId !== userId) throw new ForbiddenException("This device is already registered");
-      const handset = await this.prisma.handset.update({
+      const handset = await this.bindHandsetToken(await this.prisma.handset.update({
         where: { id: existing.id },
         data: { model: input.model, battery: input.battery, lastSeenAt: new Date() },
-      });
+      }));
       return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
     }
     try {
-      const handset = await this.prisma.handset.create({
+      const handset = await this.bindHandsetToken(await this.prisma.handset.create({
         data: {
           ownerId: userId,
           uid: input.uid,
@@ -2467,16 +2527,16 @@ export class PayService implements OnModuleInit {
           battery: input.battery,
           lastSeenAt: new Date(),
         },
-      });
+      }));
       return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
     } catch (error) {
       if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
       const raced = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
       if (!raced || raced.ownerId !== userId) throw new ForbiddenException("This device is already registered");
-      const handset = await this.prisma.handset.update({
+      const handset = await this.bindHandsetToken(await this.prisma.handset.update({
         where: { id: raced.id },
         data: { model: input.model, battery: input.battery, lastSeenAt: new Date() },
-      });
+      }));
       return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
     }
   }
@@ -2604,7 +2664,38 @@ export class PayService implements OnModuleInit {
   private async ownedHandset(userId: string, uid: string) {
     const handset = await this.prisma.handset.findUnique({ where: { uid } });
     if (!handset || handset.ownerId !== userId) throw new NotFoundException("Register this handset first");
+    return this.bindHandsetToken(handset);
+  }
+
+  private async bindHandsetToken<T extends { id: string; tokenHash: string }>(handset: T): Promise<T> {
+    const cred = currentRequest()?.handsetCredential;
+    if (!cred) return handset;
+    if (handset.tokenHash.startsWith("revoked:")) {
+      const revokedAt = Number(handset.tokenHash.slice("revoked:".length));
+      const issuedMs = (currentRequest()?.handsetIssuedAt ?? 0) * 1000;
+      if (!Number.isFinite(revokedAt) || issuedMs <= revokedAt) {
+        throw new UnauthorizedException("This phone was signed out. Sign in again.");
+      }
+      return this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: cred } }) as unknown as Promise<T>;
+    }
+    if (handset.tokenHash && handset.tokenHash !== cred) throw new UnauthorizedException("This phone was signed out. Sign in again.");
+    if (!handset.tokenHash) {
+      return this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: cred } }) as unknown as Promise<T>;
+    }
     return handset;
+  }
+
+  async logout(actorId: string) {
+    await this.prisma.deskUser.update({ where: { id: actorId }, data: { sessionEpoch: { increment: 1 } } });
+    return { ok: true as const };
+  }
+
+  async revokeHandset(ownerId: string, id: string) {
+    const handset = await this.prisma.handset.findFirst({ where: { id, ownerId } });
+    if (!handset) throw new NotFoundException("Device not found");
+    const tokenHash = `revoked:${Date.now()}`;
+    await this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash } });
+    return { ok: true as const };
   }
 
   private async dropUnclaimedPortal(ownerId: string) {
@@ -2881,10 +2972,11 @@ export class PayService implements OnModuleInit {
   }
 
   async notice(userId: string, input: { uid: string; body: string; sender?: string; receivedKey?: string }) {
-    const handset = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
-    if (!handset || handset.ownerId !== userId) {
+    const found = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
+    if (!found || found.ownerId !== userId) {
       throw new NotFoundException("Register this handset first");
     }
+    const handset = await this.bindHandsetToken(found);
     const sender = input.sender?.trim() ?? "";
     const body = input.body.trim();
     if (!acceptInboundSms(sender, body)) {
@@ -2956,7 +3048,12 @@ export class PayService implements OnModuleInit {
   async merchantCreate(token: string, input: { reference: string; amount: number; currency?: string; successUrl?: string; cancelUrl?: string }) {
     const key = await this.keyFromToken(token);
     this.requireAbility(key, "payment:checkout");
-    const checkout = await this.createCheckout(key.ownerId, input);
+    const returnHosts = key.webhookUrl ? [new URL(key.webhookUrl).hostname] : [];
+    const checkout = await this.createCheckout(key.ownerId, returnHosts.length ? {
+      ...input,
+      successUrl: returnHostAllowed(input.successUrl, returnHosts) || undefined,
+      cancelUrl: returnHostAllowed(input.cancelUrl, returnHosts) || undefined,
+    } : input);
     return {
       publicId: checkout.publicId,
       status: checkout.status,
@@ -3145,15 +3242,16 @@ export class PayService implements OnModuleInit {
     if (!user || user.deskId) throw new ForbiddenException("Only the main admin can open accounts");
   }
 
-  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string }, device: "desk" | "handset" = "desk") {
+  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string; sessionEpoch?: number }, device: "desk" | "handset" = "desk") {
     const accessToken = this.jwt.sign({
       sub: user.deskId ?? user.id,
       email: user.email,
       actor: user.id,
       stamp: sessionStamp(user.passwordHash),
+      epoch: user.sessionEpoch ?? 0,
       // The website token must not be able to call the phone routes. See tokenDevice.
       device,
-    }, { expiresIn: "10y" });
+    }, { expiresIn: device === "handset" ? "30d" : DESK_TOKEN_SECONDS });
     return {
       accessToken,
       user: { id: user.id, email: user.email, name: user.name, role: user.deskId ? "admin" : "owner" },
@@ -3302,11 +3400,8 @@ export class PayService implements OnModuleInit {
     if (!isPaymentSender(sender) || isOtpMessage(body) || looksLikeDebit(body) || !isCreditMessage(body)) return null;
     const paidAmount = parsePaidAmount(body);
     const smsRef = readTrxId(body);
-    const open = { status: { in: ["waiting", "pending"] }, expiresAt: { gt: new Date() } };
     const found = await this.prisma.checkout.findMany({
-      where: smsRef
-        ? { ownerId, OR: [open, { status: "pending", providerRef: smsRef }] }
-        : { ownerId, ...open },
+      where: { ownerId, status: { in: ["waiting", "pending"] }, expiresAt: { gt: new Date() } },
       include: { method: true },
     });
     const waiting = source === "bkash_portal" ? found : found.filter((row) => methodSmsOn(row.methodId, prefs));
@@ -3326,11 +3421,10 @@ export class PayService implements OnModuleInit {
       : undefined;
     if (named) {
       const payable = Number(named.payable);
-      const base = Number(named.amount);
       const under = Number(named.method?.underTolerance ?? 0);
       const over = Number(named.method?.overTolerance ?? 0);
       if ((source !== "bkash_portal" || portalShowsPayer(body)) && named.method?.askPayerNumber !== false && senderNumberOk(named.payerAccount ?? "") && !senderInNotice(named.payerAccount ?? "", body)) return null;
-      const ok = paidAmount !== null && paidFitsCheckout(paidAmount, payable, base, under, over, "transaction_id");
+      const ok = paidAmount !== null && amountFits(paidAmount, payable, under, over);
       if (!ok) return null;
     }
     const fits = named ? [named] : waiting.filter((row) => {

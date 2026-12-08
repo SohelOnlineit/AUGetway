@@ -19,6 +19,8 @@ model DeskUser {
   staff        DeskUser[]     @relation("DeskStaff")
   receiptDefaulted Boolean    @default(false)
   extraDefaulted   Boolean    @default(false)
+  /// Bumped on logout and password change so older desk tokens stop working.
+  sessionEpoch Int            @default(0)
   createdAt    DateTime       @default(now())
   methods      WalletMethod[]
   officialGateways OfficialGateway[]
@@ -213,6 +215,8 @@ model Handset {
   battery    Int?
   simSlot    Int           @default(0)
   lastSeenAt DateTime?
+  /// sha256 of the phone token bound to this device, or "revoked:<hash>" after the desk revokes it.
+  tokenHash  String        @default("")
   createdAt  DateTime      @default(now())
   notices    InboxNotice[]
   outbound   OutboundSms[]

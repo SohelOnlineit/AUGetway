@@ -1,4 +1,4 @@
-import { clearToken, readToken } from "@/lib/token";
+import { clearToken } from "@/lib/token";
 
 /**
  * The website talks to the API on its own address: https://pay.uniqbd.com/api, https://pay.amarpin.com/api and so on.
@@ -14,17 +14,14 @@ export function apiBase() {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body) headers.set("Content-Type", "application/json");
-  let token: string | null = null;
-  if (typeof window !== "undefined") {
-    token = readToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-  }
-  const response = await fetch(`${apiBase()}${path}`, { ...init, headers, cache: "no-store" });
+  // The desk session is the HttpOnly cookie. An old token in local storage must not be sent:
+  // the server rejects those long-lived tokens and would ignore the cookie.
+  const response = await fetch(`${apiBase()}${path}`, { ...init, headers, cache: "no-store", credentials: "include" });
   const data = (await response.json().catch(() => ({}))) as { message?: string | string[] };
   if (!response.ok) {
-    // A desk sign-in lasts 10 years. When the server no longer accepts the saved token, drop it and go to the sign-in page
+    // When the server no longer accepts the desk cookie, go to the sign-in page
     // instead of leaving every screen showing "Sign in required". A slow or failed connection is not a sign-out.
-    if (response.status === 401 && token && typeof window !== "undefined" && !path.startsWith("/auth/login")) {
+    if (response.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/login") && !path.startsWith("/auth/logout")) {
       clearToken();
       if (!window.location.pathname.startsWith("/au")) window.location.assign("/au");
     }

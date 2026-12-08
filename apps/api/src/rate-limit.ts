@@ -1,7 +1,10 @@
 import { CanActivate, ExecutionContext, HttpException, Injectable, SetMetadata } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Request, Response } from "express";
-import { isLoopback, normalizeAddress, WindowCounter } from "./limits";
+import { clientAddress } from "./client-ip";
+import { isLoopback, WindowCounter } from "./limits";
+
+export { clientAddress };
 
 export type RateRule = { name: string; limit: number; windowMs: number };
 
@@ -13,11 +16,6 @@ const DEFAULT_RULE: RateRule = { name: "all", limit: 1200, windowMs: 60_000 };
 /** Limits one route (or a whole controller) per client address. Routes with the same name share a counter. */
 export const RateLimit = (name: string, limit: number, windowSeconds: number) =>
   SetMetadata(RULE_KEY, { name, limit, windowMs: windowSeconds * 1000 } satisfies RateRule);
-
-/** The visitor's address. The API sits behind nginx, and main.ts trusts exactly that one proxy. */
-export function clientAddress(request: Pick<Request, "ip" | "socket">): string {
-  return normalizeAddress(request.ip || request.socket?.remoteAddress || "");
-}
 
 const shared = new WindowCounter();
 

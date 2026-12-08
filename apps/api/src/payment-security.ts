@@ -1,4 +1,4 @@
-/** Exact sender labels copied for monitoring. A mismatch is only a log, never a rejection. */
+/** Exact sender labels copied for the security log. Matching a payment also requires this exact sender. */
 const EXACT_SENDERS = [
   "16216",
   "16269",

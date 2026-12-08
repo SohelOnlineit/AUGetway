@@ -19,11 +19,12 @@ test("a personal number is never a payment sender", () => {
 test("the desk stores a wallet payment and refuses a personal message", () => {
   assert.equal(acceptInboundSms("bKash", "You have received Tk 260.00. TrxID ABC12345"), true);
   assert.equal(acceptInboundSms("16316", "Received BDT 50.00"), true);
-  assert.equal(acceptInboundSms("", "TrxID ABC12345 amount Tk 10.00"), true);
+  assert.equal(acceptInboundSms("", "TrxID ABC12345 amount Tk 10.00"), false);
+  assert.equal(acceptInboundSms("bKash Help", "You have received Tk 260.00. TrxID ABC12345"), false);
   assert.equal(acceptInboundSms("01711111111", "You have received Tk 260.00. TrxID ABC12345"), false);
   assert.equal(acceptInboundSms("Mom", "Come home"), false);
   assert.equal(acceptInboundSms("Mom", "Send Tk 20"), false);
-  assert.equal(acceptInboundSms("Dutch Bangla", "Cash in Tk 500.00. TrxID ZXCVBN12"), true);
+  assert.equal(acceptInboundSms("Dutch Bangla", "Cash in Tk 500.00. TrxID ZXCVBN12"), false);
   assert.equal(acceptInboundSms("bKash", "Your OTP is 123456"), false);
 });
 

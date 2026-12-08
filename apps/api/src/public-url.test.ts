@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserHttpUrl, isPrivateAddress } from "./public-url.ts";
+import { browserHttpUrl, isPrivateAddress, returnHostAllowed } from "./public-url.ts";
 
 test("a webhook cannot point at an internal address, even written as IPv6", () => {
   for (const address of [
@@ -32,6 +32,12 @@ test("a customer return address stays a normal web address", () => {
   assert.equal(browserHttpUrl(""), "");
   assert.equal(browserHttpUrl("https://shop.example/thanks"), "https://shop.example/thanks");
   assert.equal(browserHttpUrl("http://127.0.0.1:3100/done"), "http://127.0.0.1:3100/done");
+});
+
+test("a return address must use the merchant webhook host when one is set", () => {
+  assert.equal(returnHostAllowed("https://shop.example/thanks", ["shop.example"]), "https://shop.example/thanks");
+  assert.equal(returnHostAllowed("", ["shop.example"]), "");
+  assert.throws(() => returnHostAllowed("https://evil.example/thanks", ["shop.example"]));
 });
 
 test("a script address cannot be stored as the return link", () => {

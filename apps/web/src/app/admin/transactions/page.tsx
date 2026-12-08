@@ -258,12 +258,18 @@ export default function TransactionsPage() {
     if (!current) return;
     const form = new FormData(event.currentTarget);
     const providerRef = String(form.get("providerRef") ?? "").trim();
+    const reason = String(form.get("reason") ?? "").trim();
+    const code = String(form.get("code") ?? "").trim();
     setBusy(true);
     setError("");
     try {
       await api(`/desk/checkouts/${current.publicId}/confirm`, {
         method: "POST",
-        body: JSON.stringify(providerRef ? { providerRef } : {}),
+        body: JSON.stringify({
+          ...(providerRef ? { providerRef } : {}),
+          ...(reason ? { reason } : {}),
+          ...(code ? { code } : {}),
+        }),
       });
       setDialog(null);
       setCurrent(null);
@@ -575,7 +581,10 @@ export default function TransactionsPage() {
             <div className="dev-modal-head"><div><p className="txn-crumb">Transactions</p><h2>Approve transaction</h2></div></div>
             <div className="dev-modal-body">
               <p className="txn-copy">Mark {current.reference} as SUCCESS. The customer is notified if a webhook is set.</p>
-              <label><span>Transaction ID (optional)</span><input name="providerRef" maxLength={20} defaultValue={current.providerRef ?? ""} placeholder="8N70O2M4RB" /></label>
+              <label><span>Transaction ID</span><input name="providerRef" maxLength={20} defaultValue={current.providerRef ?? ""} placeholder="8N70O2M4RB" /></label>
+              <p className="txn-copy">Staff must enter a transaction ID. The main admin can leave it empty only with a reason and a fresh authenticator code.</p>
+              <label><span>Reason, if there is no transaction ID</span><input name="reason" maxLength={500} placeholder="Why this is being approved" /></label>
+              <label><span>Authenticator code</span><input name="code" inputMode="numeric" maxLength={12} autoComplete="one-time-code" placeholder="123456" /></label>
               {error ? <p className="error">{error}</p> : null}
             </div>
             <div className="dev-modal-actions">

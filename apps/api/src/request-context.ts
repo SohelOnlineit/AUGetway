@@ -7,6 +7,10 @@ export type RequestInfo = {
   /** ":3100" in local testing, empty on the real sites. */
   port: string;
   proto: "http" | "https";
+  /** sha256 of the phone bearer token, set by the desk guard. Empty for website cookies. */
+  handsetCredential?: string;
+  /** Unix seconds from the phone token, so a desk revoke can reject tokens issued before it. */
+  handsetIssuedAt?: number;
 };
 
 const store = new AsyncLocalStorage<RequestInfo>();

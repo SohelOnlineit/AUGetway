@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req, Res, UseGuards } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { clearDeskCookie, setDeskCookie } from "./desk-cookie";
 import { DeskGuard, type DeskSession } from "./desk.guard";
 import {
   BillDto,
@@ -66,25 +67,42 @@ export class PayController {
 
   @Post("auth/login")
   @RateLimit("login", 30, 900)
-  async login(@Body() body: LoginDto, @Req() request: Request) {
+  async login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     // The phone app cannot show the Cloudflare widget. A browser always sends Sec-Fetch-Site and cannot
     // change its User-Agent, so a website request cannot skip the check or take the phone sign-in.
     // The app names itself AU-Getway, including builds that also send Sec-Fetch-Site or omit client:"handset".
     const handset = wantsHandset(request.header("sec-fetch-site"), body.client, request.header("user-agent"));
     if (!handset) await this.turnstile.assert(body.turnstileToken);
-    return this.pay.login(body.email, body.password, handset ? "handset" : "desk", clientAddress(request), body.code);
+    const result = await this.pay.login(body.email, body.password, handset ? "handset" : "desk", clientAddress(request), body.code);
+    if (handset) return result;
+    setDeskCookie(response, request, result.accessToken);
+    return { user: result.user };
+  }
+
+  @Post("auth/logout")
+  @UseGuards(DeskGuard)
+  async logout(@Req() request: DeskRequest, @Res({ passthrough: true }) response: Response) {
+    clearDeskCookie(response);
+    return this.pay.logout(request.desk.actor || request.desk.sub);
   }
 
   @Get("auth/me")
   @UseGuards(DeskGuard)
-  me(@Req() request: DeskRequest) {
-    return this.pay.me(request.desk.actor || request.desk.sub);
+  async me(@Req() request: DeskRequest, @Res({ passthrough: true }) response: Response) {
+    const result = await this.pay.me(request.desk.actor || request.desk.sub);
+    if (request.desk.device !== "handset" && result.accessToken) setDeskCookie(response, request, result.accessToken);
+    if (request.desk.device === "handset") return result;
+    const { accessToken: _token, ...safe } = result;
+    return safe;
   }
 
   @Patch("auth/account")
   @UseGuards(DeskGuard)
-  account(@Req() request: DeskRequest, @Body() body: AccountDto) {
-    return this.pay.updateAccount(request.desk.actor || request.desk.sub, body, clientAddress(request));
+  async account(@Req() request: DeskRequest, @Body() body: AccountDto, @Res({ passthrough: true }) response: Response) {
+    const result = await this.pay.updateAccount(request.desk.actor || request.desk.sub, body, clientAddress(request));
+    if (result.accessToken) setDeskCookie(response, request, result.accessToken);
+    const { accessToken: _token, ...safe } = result;
+    return safe;
   }
 
   @Get("desk/admins")
@@ -199,7 +217,13 @@ export class PayController {
   @Post("desk/checkouts/:id/confirm")
   @UseGuards(DeskGuard)
   confirm(@Req() request: DeskRequest, @Param("id") id: string, @Body() body: ApproveDto) {
-    return this.pay.setStatus(request.desk.sub, id, "paid", body?.providerRef);
+    return this.pay.setStatus(request.desk.sub, id, "paid", {
+      providerRef: body?.providerRef,
+      reason: body?.reason,
+      code: body?.code,
+      isMainAdmin: isMainAdmin(request),
+      actorId: request.desk.actor || request.desk.sub,
+    });
   }
 
   @Patch("desk/checkouts/:id")
@@ -318,6 +342,13 @@ export class PayController {
   saveHandset(@Req() request: DeskRequest, @Param("id") id: string, @Body() body: HandsetDto) {
     requireMainAdmin(request, "payment phones");
     return this.pay.saveHandset(request.desk.sub, id, body);
+  }
+
+  @Post("desk/handsets/:id/revoke")
+  @UseGuards(DeskGuard)
+  revokeHandset(@Req() request: DeskRequest, @Param("id") id: string) {
+    requireMainAdmin(request, "payment phones");
+    return this.pay.revokeHandset(request.desk.sub, id);
   }
 
   @Delete("desk/handsets/:id")

@@ -79,6 +79,20 @@ export function normalizeAddress(raw: string): string {
   return `${groups.slice(0, 4).map((group) => group.padStart(4, "0")).join(":")}::/64`;
 }
 
+/**
+ * The API listens on 127.0.0.1 and nginx is the only proxy.
+ * Forwarded headers count only when the TCP peer is this machine.
+ */
+export function clientAddressFrom(socketAddress: string, xRealIp: string, xForwardedFor: string): string {
+  const peer = normalizeAddress(socketAddress);
+  if (!peer || !isLoopback(peer)) return peer;
+  const real = normalizeAddress(xRealIp.split(",")[0] ?? "");
+  if (real) return real;
+  const forwarded = normalizeAddress(xForwardedFor.split(",")[0] ?? "");
+  if (forwarded) return forwarded;
+  return peer;
+}
+
 /** `::1` becomes the all-zero /64 after normalizeAddress, so that prefix counts as this machine too. */
 export function isLoopback(address: string) {
   return address === "127.0.0.1" || address === "0000:0000:0000:0000::/64";

@@ -350,6 +350,18 @@ export class ApproveDto {
   @IsString()
   @MaxLength(20)
   providerRef?: string;
+
+  /** Required when the main admin approves with no transaction id. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+
+  /** Authenticator code for that override. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  code?: string;
 }
 
 export class EditCheckoutDto {
