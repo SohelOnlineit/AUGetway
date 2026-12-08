@@ -446,6 +446,47 @@ async function clickAt(target, x, y) {
   await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased", buttons: 0 });
 }
 
+async function pressKey(target, key, code, keyCode) {
+  await tool(target, "Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode });
+  await tool(target, "Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode });
+}
+
+async function runInPage(target, fn, args) {
+  const result = await tool(target, "Runtime.evaluate", { expression: `(${fn.toString()})(${args})`, returnByValue: true });
+  return result?.result?.value;
+}
+
+/**
+ * After a refresh Chrome keeps the saved email and password from the page until a user action.
+ * Click into each box (a real user action), press End (moves the cursor, changes nothing),
+ * close Chrome's suggestion list, then tell the bKash form the boxes have values.
+ */
+async function wakeForm(target, page) {
+  const fields = Array.isArray(page?.fields) ? page.fields : [];
+  const spots = fields.length ? fields : page?.blank ? [page.blank] : [];
+  for (const spot of spots) {
+    await clickAt(target, spot.x, spot.y);
+    await delay(150);
+  }
+  if (fields.length) {
+    await pressKey(target, "End", "End", 35);
+    await pressKey(target, "Escape", "Escape", 27);
+  }
+  await runInPage(target, wakeLoginForm, "document, window");
+}
+
+/** Did bKash take the click? It leaves the login page, or Log In turns off while it signs in. */
+async function loginStarted(tabId, target, ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    await delay(300);
+    if (!(await tabOnLogin(tabId))) return true;
+    const page = await readLogin(target).catch(() => null);
+    if (page && (!page.login || !page.login.active)) return true;
+  }
+  return false;
+}
+
 let signingIn = false;
 let loggingOut = false;
 
@@ -508,12 +549,23 @@ async function signOutBkash(tabId) {
 const LOGIN_BUTTON_WAIT_MS = 12000;
 const LOGIN_READY_WAIT_MS = 45000;
 
-function loginState(login) {
+/** How often the form is woken again while Log In stays off. */
+const WAKE_AGAIN_MS = 5000;
+/** How long bKash gets to react to a press before the next way of pressing is tried. */
+const PRESS_CHECK_MS = 5000;
+
+/** Says why Log In is off. Of the email and password boxes it shows only how many characters they hold. */
+function loginState(page) {
+  const login = page?.login;
   if (!login) return "no Log In button";
   const parts = [];
   if (login.why) parts.push(`off: ${login.why}`);
   if (login.cloudflare && login.cloudflare !== "none") parts.push(`Cloudflare ${login.cloudflare}`);
   if (login.color) parts.push(`colour ${login.color}`);
+  for (const field of Array.isArray(page.fields) ? page.fields : []) {
+    const name = field.type === "password" ? "password" : "email";
+    parts.push(`${name} box ${field.length} chars${field.autofilled ? " (Chrome autofill)" : ""}`);
+  }
   return parts.join(", ") || (login.active ? "on" : "not ready");
 }
 
@@ -531,6 +583,9 @@ async function signIntoBkash(tabId) {
   try {
     // Attaching is inside the try, so a failed attach still clears signingIn.
     await attachDebugger(target);
+    // Chrome now shows its "started debugging this browser" bar, which can push the page down.
+    // Wait for it, so every position is read after the page has moved.
+    await delay(800);
     let page = await readLogin(target);
     const buttonBy = Date.now() + LOGIN_BUTTON_WAIT_MS;
     while (!page.login && Date.now() < buttonBy) {
@@ -542,11 +597,12 @@ async function signIntoBkash(tabId) {
       page = await readLogin(target);
     }
     if (!page.login) throw new Error("Log In button was not on the bKash page");
-    if (!page.login.active && page.blank) {
-      // A click on the page lets Chrome hand over the saved email and password, so Log In turns on.
-      await noteActivity({ loginAt: Date.now(), login: `Waiting for Log In to turn on (${loginState(page.login)}).` });
-      await clickAt(target, page.blank.x, page.blank.y);
-      let nudgedAt = Date.now();
+    if (!page.login.active) {
+      // After the refresh Chrome holds back the saved email and password, so bKash keeps Log In off.
+      // Clicking into the boxes hands them over; then the form is told the boxes have values.
+      await noteActivity({ loginAt: Date.now(), login: `Waiting for Log In to turn on (${loginState(page)}).` });
+      await wakeForm(target, page);
+      let wokeAt = Date.now();
       const readyBy = Date.now() + LOGIN_READY_WAIT_MS;
       while (!page.login?.active && Date.now() < readyBy) {
         await delay(400);
@@ -556,17 +612,32 @@ async function signIntoBkash(tabId) {
         }
         page = await readLogin(target);
         if (!page.login) break;
-        if (!page.login.active && page.blank && Date.now() - nudgedAt > 5000) {
-          await clickAt(target, page.blank.x, page.blank.y);
-          nudgedAt = Date.now();
+        if (!page.login.active && Date.now() - wokeAt > WAKE_AGAIN_MS) {
+          await wakeForm(target, page);
+          wokeAt = Date.now();
         }
       }
     }
-    if (!page.login?.active) throw new Error(`Log In stayed off (${loginState(page.login)})`);
-    await delay(400);
+    if (!page.login?.active) throw new Error(`Log In stayed off (${loginState(page)})`);
+    // Bring Log In to the middle of the screen and read where it is right before the click.
+    await runInPage(target, centerLoginButton, "document");
+    await delay(300);
+    page = await readLogin(target);
+    if (!page.login?.active) throw new Error(`Log In turned off before the click (${loginState(page)})`);
     await clickAt(target, page.login.x, page.login.y);
     await holdRefreshAfterClick();
-    await noteActivity({ loginAt: Date.now(), login: "Log In clicked." });
+    let how = "mouse click";
+    let started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+    if (!started) {
+      // The mouse missed or bKash ignored it: press the button from inside the page.
+      const pressed = await runInPage(target, pressLoginButton, "document");
+      if (pressed) {
+        how = "page click";
+        started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+      }
+    }
+    if (!started) throw new Error(`Log In was pressed, but bKash stayed on the login page (${loginState(await readLogin(target).catch(() => null))})`);
+    await noteActivity({ loginAt: Date.now(), login: `Log In clicked (${how}).` });
     return true;
   } finally {
     signingIn = false;
@@ -666,8 +737,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.18") {
-    await chrome.storage.local.set({ build: "1.2.18" });
+  if (stored.build !== "1.2.19") {
+    await chrome.storage.local.set({ build: "1.2.19" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

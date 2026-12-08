@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
-const { loginPlan, readLoginButton } = require("./login-plan.js");
+const { loginPlan, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton } = require("./login-plan.js");
 
 test("a finished Cloudflare check clicks Log In without a refresh", () => {
   assert.deepEqual(loginPlan("success"), { action: "click", waitMs: 200 });
@@ -28,17 +28,41 @@ function element({ text = "", classes = "", disabled = false, attrs = {}, box = 
   };
 }
 
-function bkashPage({ classes, disabled, bg, token, attrs }) {
+// An input box. "events" records what the page was told; the value is never changed by the code under test.
+function input({ type, value = "", autofilled = false, box }) {
+  const events = [];
+  return {
+    type,
+    value,
+    events,
+    matches: (selector) => selector === ":-webkit-autofill" && autofilled,
+    dispatchEvent: (event) => events.push(event.type),
+    getBoundingClientRect: () => box,
+  };
+}
+
+function bkashPage({ classes, disabled, bg, token, attrs, fields }) {
   const login = element({ text: "Log In", classes, disabled, bg, attrs });
+  login.clicks = 0;
+  login.click = () => { login.clicks += 1; };
+  login.scrolled = null;
+  login.scrollIntoView = (how) => { login.scrolled = how; };
   const signUp = element({ text: "Sign Up", classes: "border border-primary-500" });
   const heading = element({ text: "Welcome to bKash", box: { left: 79, top: 434, width: 170, height: 24 } });
   const tokenInput = token === undefined ? null : { value: token };
+  const boxes = fields || [
+    input({ type: "email", value: "", autofilled: true, box: { left: 112, top: 560, width: 312, height: 44 } }),
+    input({ type: "password", value: "", autofilled: true, box: { left: 112, top: 660, width: 312, height: 44 } }),
+    input({ type: "hidden", value: token || "", box: { left: 0, top: 0, width: 0, height: 0 } }),
+  ];
   return {
+    login,
+    boxes,
     document: {
-      querySelectorAll: (selector) => (selector === "button" ? [login, signUp] : [heading]),
+      querySelectorAll: (selector) => (selector === "button" ? [login, signUp] : selector === "input" ? boxes : [heading]),
       querySelector: (selector) => (selector.includes("cf-turnstile-response") ? tokenInput : null),
     },
-    window: { getComputedStyle: (el) => ({ backgroundColor: el.bg }) },
+    window: { getComputedStyle: (el) => ({ backgroundColor: el.bg }), Event: class { constructor(type, init) { this.type = type; this.init = init; } } },
   };
 }
 
@@ -83,4 +107,43 @@ test("the function still works when it is sent into the page as text", () => {
   const result = vm.runInNewContext(`(${readLoginButton.toString()})(document, window)`, { document: page.document, window: page.window });
   assert.equal(result.login.active, true);
   assert.equal(result.login.cloudflare, "done");
+});
+
+test("the email and password boxes are found with their place, length and autofill, never their text", () => {
+  const page = bkashPage({ classes: BKASH_OFF, disabled: true, token: "0.abc" });
+  page.boxes[0].value = "shop@example.com";
+  const { fields } = readLoginButton(page.document, page.window);
+  assert.deepEqual(fields, [
+    { type: "email", x: 268, y: 582, length: 16, autofilled: true },
+    { type: "password", x: 268, y: 682, length: 0, autofilled: true },
+  ]);
+  assert.equal(JSON.stringify(fields).includes("shop@example.com"), false);
+});
+
+test("waking the form tells it about both boxes and leaves what is in them alone", () => {
+  const page = bkashPage({ classes: BKASH_OFF, disabled: true, token: "0.abc" });
+  page.boxes[0].value = "shop@example.com";
+  page.boxes[1].value = "x".repeat(8);
+  const lengths = vm.runInNewContext(`(${wakeLoginForm.toString()})(document, window)`, { document: page.document, window: page.window });
+  assert.deepEqual([...lengths], [16, 8]);
+  assert.deepEqual(page.boxes[0].events, ["input", "change", "blur"]);
+  assert.deepEqual(page.boxes[1].events, ["input", "change", "blur"]);
+  assert.deepEqual(page.boxes[2].events, [], "the hidden Cloudflare box is not touched");
+  assert.equal(page.boxes[0].value, "shop@example.com");
+  assert.equal(page.boxes[1].value, "x".repeat(8));
+});
+
+test("Log In is brought to the middle of the screen before the click", () => {
+  const page = bkashPage({ classes: BKASH_ON, disabled: false });
+  assert.equal(vm.runInNewContext(`(${centerLoginButton.toString()})(document)`, { document: page.document }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(page.login.scrolled)), { block: "center", inline: "nearest" });
+});
+
+test("the page press works only on a Log In that is on", () => {
+  const on = bkashPage({ classes: BKASH_ON, disabled: false });
+  assert.equal(vm.runInNewContext(`(${pressLoginButton.toString()})(document)`, { document: on.document }), true);
+  assert.equal(on.login.clicks, 1);
+  const off = bkashPage({ classes: BKASH_OFF, disabled: true });
+  assert.equal(pressLoginButton(off.document), false);
+  assert.equal(off.login.clicks, 0);
 });

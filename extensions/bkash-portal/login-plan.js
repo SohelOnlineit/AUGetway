@@ -1,4 +1,4 @@
-/** The login page is never refreshed. A finished check can be clicked. An open check just waits. */
+/** An open Cloudflare check waits. A finished one (or none) can be clicked. This never refreshes the page. */
 function loginPlan(state) {
   if (state === "pending") return { action: "wait", waitMs: 1500 };
   return { action: "click", waitMs: 200 };
@@ -43,9 +43,49 @@ function readLoginButton(doc, view) {
     try { color = view.getComputedStyle(button).backgroundColor; } catch { color = ""; }
     login = spot ? { x: spot.x, y: spot.y, active: !off, why, cloudflare, color } : null;
   }
+  // The email and password boxes. Only their length is read, never what is typed in them.
+  const fields = [...doc.querySelectorAll("input")]
+    .filter((el) => /^(email|text|password)$/i.test(String(el.type || "text")))
+    .map((el) => {
+      const spot = center(el);
+      let autofilled = false;
+      try { autofilled = el.matches(":-webkit-autofill"); } catch { autofilled = false; }
+      return spot ? { type: String(el.type || "text").toLowerCase(), x: spot.x, y: spot.y, length: String(el.value || "").length, autofilled } : null;
+    })
+    .filter(Boolean);
   const heading = [...doc.querySelectorAll("h1,h2,h3,p,span,div")].find((el) => /^welcome to bkash$/i.test(text(el)));
   const blank = heading ? center(heading) : { x: 90, y: 170 };
-  return { blank, login };
+  return { blank, login, fields };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { loginPlan, cloudflareState, readLoginButton };
+/**
+ * After a refresh Chrome shows the saved email and password but gives them to the page only after a user
+ * action, and the bKash form only notices a value on an input event. The background clicks into the boxes
+ * first (a real user action); this then tells the form, without changing what is in the boxes.
+ */
+function wakeLoginForm(doc, view) {
+  const fields = [...doc.querySelectorAll("input")].filter((el) => /^(email|text|password)$/i.test(String(el.type || "text")));
+  for (const el of fields) {
+    for (const type of ["input", "change"]) el.dispatchEvent(new view.Event(type, { bubbles: true }));
+    el.dispatchEvent(new view.Event("blur"));
+  }
+  return fields.map((el) => String(el.value || "").length);
+}
+
+/** Brings Log In to the middle of the screen, so its position is read where the mouse will click. */
+function centerLoginButton(doc) {
+  const button = [...doc.querySelectorAll("button")].find((el) => /^log\s*in$/i.test(String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim()));
+  if (!button) return false;
+  button.scrollIntoView({ block: "center", inline: "nearest" });
+  return true;
+}
+
+/** Presses Log In from inside the page. Used only when the mouse click did not start the login. */
+function pressLoginButton(doc) {
+  const button = [...doc.querySelectorAll("button")].find((el) => /^log\s*in$/i.test(String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim()));
+  if (!button || button.disabled) return false;
+  button.click();
+  return true;
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { loginPlan, cloudflareState, readLoginButton, wakeLoginForm, centerLoginButton, pressLoginButton };
