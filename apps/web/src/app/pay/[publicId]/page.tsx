@@ -393,7 +393,7 @@ export default function PayPage() {
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
-          .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; }
+          .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; font-size: 18px; line-height: 1.3; }
           .ck-amount-one > strong { font-size: 36px; }
           .ck-amount-one > strong span { font-size: 18px; }
         }
