@@ -341,7 +341,7 @@ export default function PayPage() {
     return (
       <>
         <style>{`
-          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;box-sizing:border-box;padding:12px;border-radius:14px;border:0;background:linear-gradient(180deg,rgba(226,197,106,.24),rgba(226,197,106,.08));box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32);color:#e8c56a;font-size:12px}
+          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;box-sizing:border-box;padding:12px;border-radius:16px;border:0;background:linear-gradient(180deg,rgba(226,197,106,.24),rgba(226,197,106,.08));box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32);color:#e8c56a;font-size:12px}
           .ck-order-label{grid-area:label;color:#e8c56a;font-size:12px;font-weight:700;letter-spacing:.04em}
           .ck-order.ck-trx-row>strong{grid-area:num;color:#f6d36b;font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
           .ck-order .ck-icon-btn{color:#e8c56a}
@@ -385,7 +385,7 @@ export default function PayPage() {
   return (
     <main className="ck-page">
       <style>{`
-        .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 14px; }
+        .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 16px; }
         .ck-amount-one { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
         .ck-amount-one > strong { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 42px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--fg); }
