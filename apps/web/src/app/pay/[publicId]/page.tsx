@@ -387,6 +387,10 @@ export default function PayPage() {
     <main className="ck-page">
       <style>{`
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 14px; }
+        @media (max-width: 860px) {
+          .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
+          .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
+        }
       `}</style>
       <section className="ck-card">
         {showPicker || onVerify ? (
