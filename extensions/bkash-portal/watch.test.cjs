@@ -113,3 +113,38 @@ test("desk checks stay under the desk's limit of 30 a minute", () => {
 test("a second customer's refresh can never cut off a running login", () => {
   assert.ok(REFRESH_LOGIN_GAP_MS >= LOGIN_AFTER_REFRESH_MS + 3000, "the gap covers the 8 second wait plus a slow page load");
 });
+
+const { logoutHeldUntil, LOGOUT_HOLD_MS } = require("./watch.js");
+
+test("a logout due seconds after a new ID's refresh waits for that ID", () => {
+  const hold = { at: 100_000, ids: ["NEWID123"] };
+  const wants = [{ trxId: "newid123", at: "t" }];
+  assert.equal(logoutHeldUntil(hold, wants, 102_000), 100_000 + LOGOUT_HOLD_MS);
+  assert.ok(LOGOUT_HOLD_MS > LOGIN_AFTER_REFRESH_MS, "the hold covers the 8 second wait before Log In");
+});
+
+test("the hold counts from the Log In after the refresh, so the list is read before the logout", () => {
+  const hold = { at: 100_000, loginAt: 125_000, ids: ["NEWID123"] };
+  const wants = [{ trxId: "NEWID123" }];
+  assert.equal(logoutHeldUntil(hold, wants, 140_000), 125_000 + LOGOUT_HOLD_MS);
+  assert.equal(logoutHeldUntil(hold, wants, 125_000 + LOGOUT_HOLD_MS), 0, "a wrong ID does not hold bKash for ever");
+});
+
+test("the hold ends as soon as the new ID is verified", () => {
+  const hold = { at: 100_000, loginAt: 110_000, ids: ["NEWID123"] };
+  assert.equal(logoutHeldUntil(hold, [], 115_000), 0);
+  assert.equal(logoutHeldUntil(hold, [{ trxId: "OLDWRONG1" }], 115_000), 0, "an older waiting ID does not hold it");
+});
+
+test("with no answer from the desk the hold still runs out on time", () => {
+  const hold = { at: 100_000, ids: ["NEWID123"] };
+  assert.equal(logoutHeldUntil(hold, null, 110_000), 100_000 + LOGOUT_HOLD_MS);
+  assert.equal(logoutHeldUntil(hold, null, 100_000 + LOGOUT_HOLD_MS), 0);
+});
+
+test("no refresh, or a Log In long after the refresh, gives no extra wait", () => {
+  assert.equal(logoutHeldUntil(null, [{ trxId: "A1B2C3D4" }], 1_000), 0);
+  assert.equal(logoutHeldUntil({ at: 0, ids: ["A1B2C3D4"] }, [{ trxId: "A1B2C3D4" }], 1_000), 0);
+  const late = { at: 100_000, loginAt: 300_000, ids: ["NEWID123"] };
+  assert.equal(logoutHeldUntil(late, [{ trxId: "NEWID123" }], 310_000), 0);
+});

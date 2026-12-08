@@ -162,6 +162,11 @@ async function holdAfterPaid(rows) {
 /** bKash is signed in for a request: note it, and log out in 10 minutes unless a verified payment makes it 1 minute. */
 async function signedIn(note) {
   await noteActivity({ loginAt: Date.now(), login: note });
+  // The logout hold for the last refresh now counts from this Log In, so bKash's list is read first.
+  const { logoutHold } = await chrome.storage.local.get({ logoutHold: null });
+  if (logoutHold && Number(logoutHold.at) > 0) {
+    await chrome.storage.local.set({ logoutHold: { ...logoutHold, loginAt: Date.now() } });
+  }
   await planLogout("login");
 }
 
@@ -224,7 +229,7 @@ async function look() {
     await planLogout("paid");
     await noteActivity({ step: "Payment verified. bKash logs out 1 minute later." });
   }
-  if (await logoutIfDue()) return;
+  if (await logoutIfDue(wants)) return;
   if (logout) return;
   const gate = portalMayWake(fresh.rest === true, fresh.restKey, wants);
   if (gate === "rest") {
@@ -259,7 +264,13 @@ async function look() {
   }
   // Refresh once. The reloaded page waits 8 seconds, then asks for the Log In click.
   // The wait stays on the page: a service worker can be put to sleep during a timer.
-  await chrome.storage.local.set({ watch: decision.state, armedLogin: Date.now() });
+  // A logout that falls due now waits until these IDs have had their Log In and list read (see watch.js).
+  const holdIds = [...new Set((decision.fresh || []).map((item) => String(item).split("@")[0].trim().toUpperCase()).filter(Boolean))];
+  await chrome.storage.local.set({
+    watch: decision.state,
+    armedLogin: Date.now(),
+    logoutHold: { at: Date.now(), loginAt: 0, ids: holdIds.slice(0, 40) },
+  });
   const refreshed = await reloadTab(tab.id);
   await noteActivity({
     step: refreshed ? "Refreshed once. Log In comes 8 seconds later." : "The bKash tab could not be refreshed.",
@@ -279,9 +290,16 @@ function tabOnLoginUrl(url) {
   return /\/login/i.test(String(url || ""));
 }
 
-async function logoutIfDue() {
-  const stored = await chrome.storage.local.get({ logoutDue: null });
-  if (!logoutIsDue(stored.logoutDue, Date.now())) return false;
+async function logoutIfDue(wants = null) {
+  const stored = await chrome.storage.local.get({ logoutDue: null, logoutHold: null });
+  const now = Date.now();
+  if (!logoutIsDue(stored.logoutDue, now)) return false;
+  // A new transaction ID was just refreshed for: wait for its Log In and list read (at most 30 seconds).
+  const heldUntil = logoutHeldUntil(stored.logoutHold, wants, now);
+  if (heldUntil) {
+    await noteActivity({ step: `Logout waits ${Math.ceil((heldUntil - now) / 1000)}s: a new transaction ID is being checked first.` });
+    return false;
+  }
   const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
   const tab = tabs.find((item) => item.active) || tabs[0];
   const mode = tabOnLoginUrl(tab?.url) ? "login" : "reload";
@@ -893,8 +911,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.22") {
-    await chrome.storage.local.set({ build: "1.2.22" });
+  if (stored.build !== "1.2.23") {
+    await chrome.storage.local.set({ build: "1.2.23" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

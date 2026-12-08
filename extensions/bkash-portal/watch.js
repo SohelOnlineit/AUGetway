@@ -77,9 +77,44 @@ function logoutIsDue(plan, now) {
   return Boolean(plan && Number(plan.at) > 0 && now >= Number(plan.at));
 }
 
+/**
+ * A new transaction ID gets a refresh, a Log In 8 seconds later, and then a read of bKash's list.
+ * A logout that falls due during that time waits, so the new ID is always looked at before bKash
+ * is logged out. Without this, an ID sent a few seconds before the logout was marked done unread.
+ */
+var LOGOUT_HOLD_MS = 30 * 1000;
+/** A Log In this long after the refresh belongs to another request and does not move the hold. */
+var LOGOUT_HOLD_LOGIN_MS = 60 * 1000;
+
+/**
+ * hold is { at, loginAt, ids }: the last refresh for new IDs, the Log In after it, and those IDs.
+ * wants is the desk's waiting list, or null when the desk did not answer.
+ * Returns the time the hold ends, or 0 when the logout may go now. The hold ends as soon as none of
+ * those IDs is waiting (verified, or dropped), or 30 seconds after the refresh or its Log In.
+ */
+function logoutHeldUntil(hold, wants, now) {
+  if (!hold || typeof hold !== "object") return 0;
+  const at = Number(hold.at) || 0;
+  if (at <= 0) return 0;
+  const loginAt = Number(hold.loginAt) || 0;
+  const since = loginAt > at && loginAt - at <= LOGOUT_HOLD_LOGIN_MS ? loginAt : at;
+  const until = since + LOGOUT_HOLD_MS;
+  if (now >= until) return 0;
+  const ids = (Array.isArray(hold.ids) ? hold.ids : [])
+    .map((id) => String(id || "").trim().toUpperCase())
+    .filter(Boolean);
+  if (!ids.length) return 0;
+  if (Array.isArray(wants)) {
+    const waiting = new Set(wants.map((item) => String(item?.trxId || "").trim().toUpperCase()).filter(Boolean));
+    if (!ids.some((id) => waiting.has(id))) return 0;
+  }
+  return until;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, deskCheckAllowed,
+    portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, deskCheckAllowed, logoutHeldUntil,
     LOGIN_AFTER_REFRESH_MS, REFRESH_LOGIN_GAP_MS, DESK_CHECK_GAP_MS, LOGOUT_AFTER_PAID_MS, LOGOUT_AFTER_UNPAID_MS,
+    LOGOUT_HOLD_MS, LOGOUT_HOLD_LOGIN_MS,
   };
 }
