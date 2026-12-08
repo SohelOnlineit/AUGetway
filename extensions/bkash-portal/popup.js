@@ -50,10 +50,44 @@ chrome.runtime.sendMessage({ type: "portal-state" }, (stored) => {
 });
 
 chrome.storage.onChanged.addListener((changes) => {
+  if (changes.activity) showActivity(changes.activity.newValue);
   if (!changes.status) return;
   const state = changes.status.newValue;
   show(describe(state), state?.error ? "bad" : "ok");
 });
+
+function clock(ms) {
+  return ms ? new Date(ms).toLocaleTimeString() : "";
+}
+
+/** One line per step, so a stop shows where it is: the desk check, the refresh, or the Log In click. */
+function showActivity(activity) {
+  const list = document.querySelector("#activity");
+  const a = activity || {};
+  const rows = [];
+  if (!a.checkAt) rows.push(["Desk check", "Not yet. Keep the bKash tab open.", "bad"]);
+  else if (a.check === "error") rows.push(["Desk check", `${clock(a.checkAt)}: refused. ${a.checkError}`, "bad"]);
+  else if (a.check === "off") rows.push(["Desk check", `${clock(a.checkAt)}: off`, "bad"]);
+  else {
+    const waiting = Array.isArray(a.waiting) && a.waiting.length ? a.waiting.join(", ") : "none";
+    rows.push(["Desk check", `${clock(a.checkAt)}: OK. Waiting IDs: ${waiting}`, "ok"]);
+  }
+  if (a.tab) rows.push(["bKash tab", a.tab, a.tab === "not open" ? "bad" : ""]);
+  if (a.step) rows.push(["Now", a.step, ""]);
+  rows.push(["Refresh", a.refreshAt ? `${clock(a.refreshAt)}${Array.isArray(a.refreshFor) && a.refreshFor.length ? ` for ${a.refreshFor.join(", ")}` : ""}` : "none yet", ""]);
+  rows.push(["Log In", a.loginAt ? `${clock(a.loginAt)}: ${a.login}` : "none yet", /failed/i.test(a.login || "") ? "bad" : ""]);
+  list.replaceChildren(...rows.flatMap(([term, text, kind]) => {
+    const dt = document.createElement("dt");
+    dt.textContent = term;
+    const dd = document.createElement("dd");
+    dd.textContent = text;
+    if (kind) dd.className = kind;
+    return [dt, dd];
+  }));
+}
+
+document.querySelector("#version").textContent = `v${chrome.runtime.getManifest().version}`;
+chrome.storage.local.get({ activity: {} }).then((stored) => showActivity(stored.activity), () => showActivity({}));
 
 document.querySelector("#save").addEventListener("click", async () => {
   show("Saving…");
@@ -77,5 +111,5 @@ document.querySelector("#save").addEventListener("click", async () => {
   }
   key.value = "";
   saved.textContent = "সিক্রেট সেভ হয়েছে। এই ঘরে আর দেখা যায় না।";
-  show(enabled.checked ? "On. A payment request refreshes the bKash page, then clicks Log In after 5 seconds." : "Saved. Sending is off.", "ok");
+  show(enabled.checked ? "On. A payment request refreshes the bKash page once, then clicks Log In after 5 seconds." : "Saved. Sending is off.", "ok");
 });

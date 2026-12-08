@@ -159,12 +159,29 @@ async function holdAfterPaid(rows) {
   });
 }
 
+/** What the extension did last, shown in the popup so a stop can be found. */
+async function noteActivity(patch) {
+  try {
+    const current = await chrome.storage.local.get({ activity: {} });
+    await chrome.storage.local.set({ activity: { ...current.activity, ...patch } });
+  } catch {
+    /* The log is only for the popup. */
+  }
+}
+
+function idsOf(items) {
+  return [...new Set((Array.isArray(items) ? items : []).map((item) => String(item?.trxId || item || "").split("@")[0].trim().toUpperCase()).filter(Boolean))].slice(0, 5);
+}
+
 async function look() {
   if (looking || loggingOut || signingIn) return;
   looking = true;
   try {
   const stored = await chrome.storage.local.get({ enabled: false, watch: null, rest: false, restKey: "", logoutAt: 0 });
-  if (!stored.enabled) return;
+  if (!stored.enabled) {
+    await noteActivity({ checkAt: Date.now(), check: "off", checkError: "", step: "Send live payments is off." });
+    return;
+  }
   let wants = [];
   let logout = false;
   try {
@@ -173,41 +190,56 @@ async function look() {
     logout = packet.logout;
   } catch (error) {
     await rememberError(error);
+    await noteActivity({ checkAt: Date.now(), check: "error", checkError: error instanceof Error ? error.message : "The desk did not answer" });
     return;
   }
   const fresh = await chrome.storage.local.get({ rest: stored.rest === true, restKey: stored.restKey || "", watch: stored.watch, logoutAt: stored.logoutAt || 0 });
   const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
   const tab = tabs.find((item) => item.active) || tabs[0];
   const mode = /\/login/i.test(tab?.url || "") ? "login" : "reload";
+  await noteActivity({ checkAt: Date.now(), check: "ok", checkError: "", waiting: idsOf(wants), tab: tab?.id ? (mode === "login" ? "login page" : "signed in") : "not open" });
   if (logout) {
+    await noteActivity({ step: "Order paid. Logging out of bKash." });
     await holdAfterPaid();
     if (tab?.id && mode !== "login") await signOutOfPortal(tab.id);
     return;
   }
   const gate = portalMayWake(fresh.rest === true, fresh.restKey, wants);
   if (gate === "rest") {
+    await noteActivity({ step: "Logged out after a paid order. Waiting for a new transaction ID." });
     if (tab?.id && mode !== "login" && Date.now() - Number(fresh.logoutAt || 0) > 20000) await signOutOfPortal(tab.id);
     return;
   }
   if (gate === "wake") {
-    await chrome.storage.local.set({ rest: false, restKey: "", watch: { key: "", attempts: 0, at: 0 } });
-    fresh.watch = { key: "", attempts: 0, at: 0 };
+    await chrome.storage.local.set({ rest: false, restKey: "", watch: { key: "", at: 0 } });
+    fresh.watch = { key: "", at: 0 };
   }
   const latest = await chrome.storage.local.get({ rest: false, restKey: "" });
   if (latest.rest && portalMayWake(true, latest.restKey, wants) !== "wake") return;
   const decision = portalShouldReload(fresh.watch, wants, Date.now());
   if (decision.action === "idle" || decision.action === "wait") {
     await chrome.storage.local.set({ watch: decision.state });
+    await noteActivity({
+      step: decision.action === "wait"
+        ? "A new transaction ID waits until the running login is done."
+        : wants.length ? "Already refreshed once for these IDs. No more refresh." : "No transaction ID is waiting.",
+    });
     return;
   }
   if (!tab?.id) {
     await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
+    await noteActivity({ step: "The bKash merchant portal tab is not open." });
     return;
   }
-  // Refresh now. The reloaded page waits 5 seconds, then asks for the Log In click.
+  // Refresh once. The reloaded page waits 5 seconds, then asks for the Log In click.
   // The wait stays on the page: a service worker can be put to sleep during a timer.
   await chrome.storage.local.set({ watch: decision.state, armedLogin: Date.now() });
-  if (decision.action === "refresh-login") await reloadTab(tab.id);
+  const refreshed = await reloadTab(tab.id);
+  await noteActivity({
+    step: refreshed ? "Refreshed once. Log In comes 5 seconds later." : "The bKash tab could not be refreshed.",
+    refreshAt: Date.now(),
+    refreshFor: idsOf(decision.fresh),
+  });
   } finally {
     looking = false;
   }
@@ -269,6 +301,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       (ok) => sendResponse({ ok: ok !== false }),
       (error) => {
         rememberError(error);
+        noteActivity({ loginAt: Date.now(), login: `Log In failed: ${error instanceof Error ? error.message : "unknown"}` });
         sendResponse({ ok: false });
       },
     );
@@ -504,7 +537,10 @@ async function signIntoBkash(tabId) {
   if (resting.rest) return false;
   if (signingIn || loggingOut) return true;
   // Already signed in (the refresh kept the session): there is no Log In to press.
-  if (!(await tabOnLogin(tabId))) return true;
+  if (!(await tabOnLogin(tabId))) {
+    await noteActivity({ loginAt: Date.now(), login: "Not needed: bKash is already signed in." });
+    return true;
+  }
   signingIn = true;
   const target = { tabId };
   try {
@@ -513,7 +549,10 @@ async function signIntoBkash(tabId) {
     let page = await readLogin(target);
     const buttonBy = Date.now() + LOGIN_BUTTON_WAIT_MS;
     while (!page.login && Date.now() < buttonBy) {
-      if (!(await tabOnLogin(tabId))) return true;
+      if (!(await tabOnLogin(tabId))) {
+        await noteActivity({ loginAt: Date.now(), login: "Not needed: bKash signed in by itself." });
+        return true;
+      }
       await delay(500);
       page = await readLogin(target);
     }
@@ -537,6 +576,7 @@ async function signIntoBkash(tabId) {
     await delay(400);
     await clickAt(target, page.login.x, page.login.y);
     await holdRefreshAfterClick();
+    await noteActivity({ loginAt: Date.now(), login: "Log In clicked." });
     return true;
   } finally {
     signingIn = false;
@@ -636,8 +676,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.16") {
-    await chrome.storage.local.set({ build: "1.2.16" });
+  if (stored.build !== "1.2.17") {
+    await chrome.storage.local.set({ build: "1.2.17" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

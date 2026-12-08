@@ -9,3 +9,11 @@ button { width: 100%; min-height: 36px; border: 0; border-radius: 8px; backgroun
 #status { min-height: 1.2em; margin: 8px 0 0; }
 #status.bad { color: #b91c1c; }
 #status.ok { color: #047857; }
+.activity { margin-top: 12px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
+.activity h2 { margin: 0 0 6px; font-size: 13px; }
+#version { font-weight: 400; color: #777; }
+.activity dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; margin: 0; }
+.activity dt { font-weight: 650; white-space: nowrap; }
+.activity dd { margin: 0; overflow-wrap: anywhere; }
+.activity dd.bad { color: #b91c1c; }
+.activity dd.ok { color: #047857; }

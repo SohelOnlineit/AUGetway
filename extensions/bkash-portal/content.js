@@ -101,8 +101,15 @@ const LOGIN_WAIT_KEY = "augetway-bkash-login-at";
 const LOGIN_AFTER_REFRESH_MS = 5000;
 let loginTimer = 0;
 
-function clickLogin() {
-  portalSend({ type: "arm-login" });
+/** If the Log In click fails, only the click is tried again (no refresh), 5 seconds apart. */
+const LOGIN_CLICK_TRIES = 3;
+
+function clickLogin(tryNumber = 1) {
+  portalSend({ type: "arm-login" }, (response) => {
+    if (response?.ok === true || tryNumber >= LOGIN_CLICK_TRIES || !onLoginPage()) return;
+    clearTimeout(loginTimer);
+    loginTimer = window.setTimeout(() => clickLogin(tryNumber + 1), LOGIN_AFTER_REFRESH_MS);
+  });
 }
 
 function scheduleLogin(waitMs) {
