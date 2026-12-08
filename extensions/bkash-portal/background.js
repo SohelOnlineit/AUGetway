@@ -135,13 +135,31 @@ async function fetchWants() {
 
 let looking = false;
 
+async function holdAfterPaid(rows) {
+  const stored = await chrome.storage.local.get({ watch: null, restKey: "" });
+  const ids = new Set(String(stored.restKey || "").split(",").filter(Boolean));
+  for (const part of String(stored.watch && stored.watch.key || "").split(",")) {
+    const id = part.split("@")[0];
+    if (id) ids.add(id);
+  }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const id = String(row?.trxId || "").trim().toUpperCase();
+    if (id) ids.add(id);
+  }
+  await chrome.storage.local.set({
+    rest: true,
+    restKey: [...ids].slice(-40).join(","),
+    logoutAt: Date.now(),
+    watch: { key: "", attempts: 0, at: 0 },
+  });
+}
+
 async function look() {
-  if (looking) return;
+  if (looking || loggingOut || signingIn) return;
   looking = true;
   try {
-  const stored = await chrome.storage.local.get({ enabled: false, watch: null, logoutAt: 0 });
+  const stored = await chrome.storage.local.get({ enabled: false, watch: null, rest: false, restKey: "", logoutAt: 0 });
   if (!stored.enabled) return;
-  if (Date.now() - Number(stored.logoutAt || 0) < 25000) return;
   let wants = [];
   let logout = false;
   try {
@@ -152,14 +170,27 @@ async function look() {
     await rememberError(error);
     return;
   }
+  const fresh = await chrome.storage.local.get({ rest: stored.rest === true, restKey: stored.restKey || "", watch: stored.watch, logoutAt: stored.logoutAt || 0 });
   const tabs = await chrome.tabs.query({ url: "https://merchantportal.bkash.com/*" });
   const tab = tabs.find((item) => item.active) || tabs[0];
   const mode = /\/login/i.test(tab?.url || "") ? "login" : "reload";
-  if (logout && tab?.id && mode !== "login") {
-    await signOutOfPortal(tab.id);
+  if (logout) {
+    await holdAfterPaid();
+    if (tab?.id && mode !== "login") await signOutOfPortal(tab.id);
     return;
   }
-  const decision = portalShouldReload(stored.watch, wants, Date.now(), mode);
+  const gate = portalMayWake(fresh.rest === true, fresh.restKey, wants);
+  if (gate === "rest") {
+    if (tab?.id && mode !== "login" && Date.now() - Number(fresh.logoutAt || 0) > 20000) await signOutOfPortal(tab.id);
+    return;
+  }
+  if (gate === "wake") {
+    await chrome.storage.local.set({ rest: false, restKey: "", watch: { key: "", attempts: 0, at: 0 } });
+    fresh.watch = { key: "", attempts: 0, at: 0 };
+  }
+  const latest = await chrome.storage.local.get({ rest: false, restKey: "" });
+  if (latest.rest && portalMayWake(true, latest.restKey, wants) !== "wake") return;
+  const decision = portalShouldReload(fresh.watch, wants, Date.now(), mode);
   if (decision.action === "idle" || decision.action === "wait") {
     await chrome.storage.local.set({ watch: decision.state });
     return;
@@ -217,8 +248,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
   if (message?.type === "arm-login" && portalTab(sender) && sender.tab?.id) {
-    signIntoBkash(sender.tab.id).then(
-      () => sendResponse({ ok: true }),
+    chrome.storage.local.get({ rest: false }).then((stored) => {
+      if (stored.rest) return false;
+      return signIntoBkash(sender.tab.id);
+    }).then(
+      (ok) => sendResponse({ ok: ok !== false }),
       (error) => {
         rememberError(error);
         sendResponse({ ok: false });
@@ -258,7 +292,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     postRows(message.rows || []).then(
       (data) => {
         sendResponse({ ok: true, data });
-        if ((Number(data.paid ?? 0) > 0 || Number(data.matched ?? 0) > 0) && sender.tab?.id) void signOutOfPortal(sender.tab.id);
+        if (Number(data.paid ?? 0) > 0 && sender.tab?.id) void signOutOfPortal(sender.tab.id, message.rows);
       },
       (error) => {
         rememberError(error);
@@ -411,7 +445,8 @@ async function signOutBkash(tabId) {
 }
 
 async function signIntoBkash(tabId) {
-  if (signingIn) return true;
+  const resting = await chrome.storage.local.get({ rest: false });
+  if (resting.rest || signingIn) return resting.rest ? false : true;
   signingIn = true;
   const target = { tabId };
   try {
@@ -464,8 +499,8 @@ async function ensureScript(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js", "login-plan.js", "logout.js", "content.js"] });
 }
 
-async function signOutOfPortal(tabId) {
-  await chrome.storage.local.set({ logoutAt: Date.now(), watch: { key: "", attempts: 0, at: 0 } });
+async function signOutOfPortal(tabId, rows) {
+  await holdAfterPaid(rows);
   try {
     const ok = await signOutBkash(tabId);
     if (!ok) await rememberError(new Error("bKash logout did not finish"));
@@ -532,8 +567,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.11") {
-    await chrome.storage.local.set({ build: "1.2.11" });
+  if (stored.build !== "1.2.12") {
+    await chrome.storage.local.set({ build: "1.2.12" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();
