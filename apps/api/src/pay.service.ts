@@ -25,6 +25,7 @@ import { PrismaService } from "./prisma.service";
 import { forgetSavedAllow } from "./site-gate";
 import { reportBounds } from "./report-bounds";
 import { assertLoginOpen, clearLoginFailure, noteLoginFailure, paddingHash, sessionStamp } from "./session";
+import { isDesignPreviewCheckoutId } from "./design-preview";
 
 type MoneyRow = { toString(): string };
 
@@ -526,6 +527,12 @@ export class PayService implements OnModuleInit {
     private readonly twoFactor: TwoFactorService,
     private readonly domains: SiteDomainService,
   ) {}
+
+  private rejectDesignPreviewCheckout(publicId: string) {
+    if (process.env.NODE_ENV === "production" && isDesignPreviewCheckoutId(publicId)) {
+      throw new NotFoundException("Checkout not found");
+    }
+  }
 
   async onModuleInit() {
     const owner = await this.ensureOwner();
@@ -2178,6 +2185,7 @@ export class PayService implements OnModuleInit {
   }
 
   async publicPay(id: string) {
+    this.rejectDesignPreviewCheckout(id);
     const row = await this.prisma.checkout.findUnique({ where: { publicId: id }, include: { method: true } });
     if (!row) throw new NotFoundException("Checkout not found");
     const expired = row.expiresAt.getTime() < Date.now() && (row.status === "open" || row.status === "waiting");
@@ -2207,6 +2215,7 @@ export class PayService implements OnModuleInit {
   }
 
   async chooseMethod(id: string, methodId: string) {
+    this.rejectDesignPreviewCheckout(id);
     const row = await this.prisma.checkout.findUnique({ where: { publicId: id } });
     if (!row) throw new NotFoundException("Checkout not found");
     if (row.status === "paid") return this.publicPay(id);
@@ -2253,6 +2262,7 @@ export class PayService implements OnModuleInit {
   }
 
   async submitProof(id: string, input: { providerRef?: string; payerAccount?: string; receipt?: string }) {
+    this.rejectDesignPreviewCheckout(id);
     const row = await this.prisma.checkout.findUnique({ where: { publicId: id }, include: { method: true } });
     if (!row) throw new NotFoundException("Checkout not found");
     if (row.status !== "waiting" && row.status !== "pending") throw new BadRequestException("Choose a payment method first");

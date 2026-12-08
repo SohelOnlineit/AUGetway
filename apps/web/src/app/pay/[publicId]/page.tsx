@@ -339,20 +339,6 @@ export default function PayPage() {
       );
     }
     return (
-      <>
-        <style>{`
-          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;box-sizing:border-box;padding:12px;border-radius:16px;border:0;background:linear-gradient(180deg,rgba(226,197,106,.24),rgba(226,197,106,.08));box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32);color:#e8c56a;font-size:12px}
-          .ck-order-label{grid-area:label;color:#e8c56a;font-size:12px;font-weight:700;letter-spacing:.04em}
-          .ck-order.ck-trx-row>strong{grid-area:num;color:#f6d36b;font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
-          .ck-order .ck-icon-btn{color:#e8c56a}
-          .ck-order-tools{grid-area:tools;display:flex;align-items:center;gap:4px}
-          .ck-mhead .ck-order.ck-trx-row{grid-area:trx;padding:10px;border:0;background:rgba(226,197,106,.12);box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32)}
-          .ck-mhead .ck-order-label,.ck-mhead .ck-order .ck-icon-btn{color:#f3d78a}
-          .ck-mhead .ck-order.ck-trx-row>strong{color:#ffe08a;font-size:22px}
-          html[data-theme="light"] .ck-order.ck-trx-row{border:0;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:inset 0 0 0 .5px rgba(184,134,11,.3);color:#8a6508}
-          html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
-          html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
-        `}</style>
         <div className="ck-trx-row ck-order">
           <span className="ck-order-label">{text(lang, "Order number", "অর্ডার নাম্বার")}:</span>
           <strong>{shown}</strong>
@@ -361,7 +347,6 @@ export default function PayPage() {
             {copied === "trx" ? <em>{text(lang, "Copied", "কপি")}</em> : null}
           </span>
         </div>
-      </>
     );
   }
   function langButton(line = false) {
@@ -385,6 +370,17 @@ export default function PayPage() {
   return (
     <main className="ck-page">
       <style>{`
+        .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;box-sizing:border-box;padding:12px;border-radius:16px;border:0;background:linear-gradient(180deg,rgba(226,197,106,.24),rgba(226,197,106,.08));box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32);color:#e8c56a;font-size:12px}
+        .ck-order-label{grid-area:label;color:#e8c56a;font-size:12px;font-weight:700;letter-spacing:.04em}
+        .ck-order.ck-trx-row>strong{grid-area:num;color:#f6d36b;font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
+        .ck-order .ck-icon-btn{color:#e8c56a}
+        .ck-order-tools{grid-area:tools;display:flex;align-items:center;gap:4px}
+        .ck-mhead .ck-order.ck-trx-row{grid-area:trx;padding:10px;border:0;background:rgba(226,197,106,.12);box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32)}
+        .ck-mhead .ck-order-label,.ck-mhead .ck-order .ck-icon-btn{color:#f3d78a}
+        .ck-mhead .ck-order.ck-trx-row>strong{color:#ffe08a;font-size:22px}
+        html[data-theme="light"] .ck-order.ck-trx-row{border:0;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:inset 0 0 0 .5px rgba(184,134,11,.3);color:#8a6508}
+        html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
+        html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 16px; }
         .ck-amount-one { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
@@ -601,21 +597,6 @@ export default function PayPage() {
       </section>
       {watchUntil > Date.now() ? (
         <div className="ck-watch" role="dialog" aria-modal="true" aria-live="polite" aria-labelledby="ck-watch-title">
-          <style>{`
-            .ck-watch{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:rgba(2,10,14,.72);backdrop-filter:blur(8px)}
-            .ck-watch-card{width:min(420px,100%);display:flex;flex-direction:column;align-items:center;gap:14px;padding:32px 24px 28px;border:1px solid rgba(226,19,110,.35);border-radius:22px;background:var(--card);color:var(--fg);text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:ck-watch-in .38s cubic-bezier(.2,.9,.2,1)}
-            .ck-watch-card h2{margin:0;font-size:22px;line-height:1.35}
-            .ck-watch-card p{margin:0;color:var(--muted);font-size:16px;line-height:1.6}
-            .ck-watch-ring{position:relative;width:148px;height:148px}
-            .ck-watch-ring svg{width:148px;height:148px;transform:rotate(-90deg)}
-            .ck-watch-ring circle{fill:none;stroke-width:8}
-            .ck-watch-ring .track{stroke:rgba(226,19,110,.18)}
-            .ck-watch-ring .arc{stroke:#e2136e;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:0;animation:ck-watch-drain 30s linear forwards}
-            .ck-watch-time{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;gap:2px;font-size:42px;font-weight:750;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-            .ck-watch-time small{font-size:16px;font-weight:650;line-height:1;color:var(--muted)}
-            @keyframes ck-watch-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
-            @keyframes ck-watch-drain{to{stroke-dashoffset:326.7}}
-          `}</style>
           <div className="ck-watch-card" key={watchUntil}>
             <div className="ck-watch-ring" aria-hidden="true">
               <svg viewBox="0 0 120 120">
@@ -624,7 +605,7 @@ export default function PayPage() {
               </svg>
               <span className="ck-watch-time">{Math.max(1, Math.ceil((watchUntil - Date.now()) / 1000))}<small>s</small></span>
             </div>
-            <h2 id="ck-watch-title">{text(lang, "Checking the bKash payment", "বিকাশ পেমেন্ট যাচাই হচ্ছে")}</h2>
+            <h2 id="ck-watch-title">{text(lang, `Checking ${card?.method?.label ?? "payment"}`, `${card?.method?.label ?? "পেমেন্ট"} যাচাই হচ্ছে`)}</h2>
             <p>{text(lang, "If it is verified before 30 seconds, this closes and the payment is shown as successful.", "৩০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
           </div>
         </div>
@@ -643,9 +624,9 @@ export default function PayPage() {
                 </svg>
               </span>
             </div>
-            <h2 id="ck-warn-title">এই ট্রানজেকশন আইডি আগে সাবমিট করা হয়েছে</h2>
-            <p>পেন্ডিং বা পেইড অর্ডারে একটি ট্রানজেকশন আইডি একবারই সাবমিট করা যাবে।</p>
-            <button type="button" className="ck-pay on" onClick={() => setTrxWarn(false)}>ঠিক আছে</button>
+            <h2 id="ck-warn-title">{text(lang, "This transaction ID was already submitted", "এই ট্রানজেকশন আইডি আগে সাবমিট করা হয়েছে")}</h2>
+            <p>{text(lang, "A transaction ID can only be submitted once for a pending or paid order.", "পেন্ডিং বা পেইড অর্ডারে একটি ট্রানজেকশন আইডি একবারই সাবমিট করা যাবে।")}</p>
+            <button type="button" className="ck-pay on" onClick={() => setTrxWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
           </div>
         </div>
       ) : null}

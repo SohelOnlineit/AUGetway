@@ -5,19 +5,16 @@ const previews = [
   {
     href: "/pay/preview-order-no",
     title: "ধাপ ১ — পেমেন্ট পদ্ধতি",
-    titleEn: "Step 1 — payment methods",
     detail: "অর্ডার নাম্বার, সময়, পরিশোধযোগ্য পরিমাণ",
   },
   {
     href: "/pay/preview-order-verify",
     title: "ধাপ ২ — পেমেন্ট যাচাই",
-    titleEn: "Step 2 — submit transaction ID",
     detail: "bKash বেছে নেওয়া অবস্থায় ফর্ম",
   },
   {
     href: "/pay/preview-paid-door",
     title: "পেমেন্ট সফল",
-    titleEn: "Payment successful",
     detail: "দরজা + কাউন্টডাউন (লোকাল প্রিভিউ)",
   },
 ] as const;

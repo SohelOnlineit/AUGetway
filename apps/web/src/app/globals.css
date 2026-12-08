@@ -1601,6 +1601,64 @@ button.dev-sim { border: 0; cursor: default; }
   0% { transform: scale(0.72); opacity: 0.75; }
   100% { transform: scale(1.45); opacity: 0; }
 }
+.ck-watch {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 10, 14, 0.72);
+  backdrop-filter: blur(8px);
+}
+.ck-watch-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 32px 24px 28px;
+  border: 1px solid rgba(226, 19, 110, 0.35);
+  border-radius: 22px;
+  background: var(--card);
+  color: var(--fg);
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  animation: ck-watch-in 0.38s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.ck-watch-card h2 { margin: 0; font-size: 22px; line-height: 1.35; }
+.ck-watch-card p { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.6; }
+.ck-watch-ring { position: relative; width: 148px; height: 148px; }
+.ck-watch-ring svg { width: 148px; height: 148px; transform: rotate(-90deg); }
+.ck-watch-ring circle { fill: none; stroke-width: 8; }
+.ck-watch-ring .track { stroke: rgba(226, 19, 110, 0.18); }
+.ck-watch-ring .arc {
+  stroke: #e2136e;
+  stroke-linecap: round;
+  stroke-dasharray: 326.7;
+  stroke-dashoffset: 0;
+  animation: ck-watch-drain 30s linear forwards;
+}
+.ck-watch-time {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 42px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.ck-watch-time small { font-size: 16px; font-weight: 650; line-height: 1; color: var(--muted); }
+@keyframes ck-watch-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ck-watch-drain { to { stroke-dashoffset: 326.7; } }
 .ck-foot { flex-direction: column; align-items: stretch; gap: 16px; margin-top: 8px; }
 .ck-pay {
   width: 100%;

@@ -39,8 +39,19 @@ function isCustomerPage(pathname: string) {
     || pathname.startsWith("/gateways/");
 }
 
+function isPayDesignPreview(pathname: string) {
+  return pathname === "/pay/preview" || pathname.startsWith("/pay/preview-");
+}
+
 export async function middleware(request: NextRequest) {
-  if (isCustomerPage(request.nextUrl.pathname)) return NextResponse.next();
+  const pathname = request.nextUrl.pathname;
+  if (process.env.NODE_ENV === "production" && isPayDesignPreview(pathname)) {
+    return new NextResponse("Not Found", {
+      status: 404,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  if (isCustomerPage(pathname)) return NextResponse.next();
   const address = visitorAddress(request);
   // Local next dev has no nginx, so there is no visitor address. A live request always has one.
   if (!address) return process.env.NODE_ENV === "production" ? refused() : NextResponse.next();
