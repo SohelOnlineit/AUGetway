@@ -287,6 +287,23 @@ export default function PayPage() {
     : "";
   const cartHref = card?.status === "paid" ? successHref || cancelHref : cancelHref;
   const cartLabel = text(lang, "Back to cart", "কার্টে ফিরে যান");
+  const returnMs = 5000;
+  const [leaveLeft, setLeaveLeft] = useState(returnMs);
+  useEffect(() => {
+    if (!successHref) return;
+    const started = Date.now();
+    setLeaveLeft(returnMs);
+    const tick = window.setInterval(() => {
+      setLeaveLeft(Math.max(0, returnMs - (Date.now() - started)));
+    }, 50);
+    const go = window.setTimeout(() => window.location.assign(successHref), returnMs);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(go);
+    };
+  }, [successHref]);
+  const leaveShown = (leaveLeft / 1000).toFixed(1);
+  const doorOpen = successHref ? Math.min(68, (1 - leaveLeft / returnMs) * 68) : 0;
   function cartButton(compact = false, onBack?: () => void) {
     const label = compact ? text(lang, "Back", "ফিরে") : cartLabel;
     const mark = <span className="ck-cart-mark"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg></span>;
@@ -478,13 +495,33 @@ export default function PayPage() {
 
           {card?.status === "paid" ? (
             <div className="ck-done">
-              <span className="ck-done-mark" aria-hidden="true">
-                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-              </span>
+              {successHref ? (
+                <div className="ck-door" aria-hidden="true">
+                  <div className="ck-door-frame">
+                    <span className="ck-door-glow" />
+                    <span className="ck-door-panel" style={{ transform: `perspective(480px) rotateY(-${doorOpen}deg)` }}>
+                      <span className="ck-door-window" />
+                      <span className="ck-door-knob" />
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <span className="ck-done-mark" aria-hidden="true">
+                  <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                </span>
+              )}
               <h2>{text(lang, "Payment successful", "পেমেন্ট সফল হয়েছে")}</h2>
               <p>{text(lang, "Your transaction has been verified.", "আপনার লেনদেন যাচাই হয়েছে।")}</p>
               <strong className="ck-done-amount">{priced(amount)}</strong>
-              {successHref ? <a className="ck-pay on" href={successHref}>{cartLabel}</a> : <p className="ck-done-wait">{text(lang, "You can close this page.", "এই পেজটি বন্ধ করতে পারেন।")}</p>}
+              {successHref ? (
+                <>
+                  <p className="ck-done-wait">{text(lang, "Taking you back to the shop in", "শপে ফিরে যাচ্ছে")}</p>
+                  <strong className="ck-done-count">{leaveShown}<small>s</small></strong>
+                  <a className="ck-pay on" href={successHref}>{cartLabel}</a>
+                </>
+              ) : (
+                <p className="ck-done-wait">{text(lang, "You can close this page.", "এই পেজটি বন্ধ করতে পারেন।")}</p>
+              )}
             </div>
           ) : null}
           {card?.status === "failed" ? <div className="ck-done"><h2>{text(lang, "Payment was not accepted", "পেমেন্ট গ্রহণ করা হয়নি")}</h2></div> : null}
