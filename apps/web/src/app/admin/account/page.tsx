@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { TwoFactorBlock } from "@/components/two-factor-block";
 
-type Account = { name: string; email: string; role: string; twoFactor?: boolean };
+type Account = { name: string; email: string; role: string; twoFactor?: boolean; staffTwoFactorRequired?: boolean };
 
 function initials(name: string, email: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -74,7 +74,7 @@ export default function AccountPage() {
         method: "PATCH",
         body: JSON.stringify({ currentPassword, email: next, name: nextName, ...(newPassword ? { newPassword } : {}) }),
       });
-      setUser({ ...result.user, twoFactor: user.twoFactor });
+      setUser({ ...result.user, twoFactor: user.twoFactor, staffTwoFactorRequired: user.staffTwoFactorRequired });
       setName(result.user.name);
       setEmail(result.user.email);
       window.dispatchEvent(new CustomEvent("uniqpay-account", { detail: { ...result.user, twoFactor: user.twoFactor } }));
@@ -132,7 +132,7 @@ export default function AccountPage() {
           <p className="keys-crumb">Desk <span>›</span> Account</p>
           <h2>Your account</h2>
           <p className="muted">Update the name, sign-in email, or password for this desk.</p>
-          {user?.role === "owner" && user.twoFactor === false ? <p className="muted">Turn on the authenticator below. The rest of the desk stays closed until it is on.</p> : null}
+          {(user?.role === "owner" || user?.staffTwoFactorRequired) && user?.twoFactor === false ? <p className="muted">Turn on the authenticator below. The rest of the desk stays closed until it is on. Write down the recovery codes it shows once.</p> : null}
         </header>
 
         {user ? (

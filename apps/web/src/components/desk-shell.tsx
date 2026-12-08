@@ -85,7 +85,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   const [openDev, setOpenDev] = useState(true);
   const [openSms, setOpenSms] = useState(true);
   const [query, setQuery] = useState("");
-  const [user, setUser] = useState<{ name: string; email: string; role: string; twoFactor?: boolean } | null>(null);
+  const [user, setUser] = useState<{ name: string; email: string; role: string; twoFactor?: boolean; staffTwoFactorRequired?: boolean } | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, right: 12 });
@@ -103,9 +103,9 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
       window.history.replaceState(null, "", `${fresh.pathname}${fresh.search}${fresh.hash}`);
     }
     if (sessionStorage.getItem("uniqpay_cache_note") === "1") setCacheNote(true);
-    api<{ name: string; email: string; role: string; twoFactor?: boolean; accessToken?: string }>("/auth/me")
+    api<{ name: string; email: string; role: string; twoFactor?: boolean; staffTwoFactorRequired?: boolean; accessToken?: string }>("/auth/me")
       .then((row) => {
-        setUser({ name: row.name, email: row.email, role: row.role, twoFactor: row.twoFactor });
+        setUser({ name: row.name, email: row.email, role: row.role, twoFactor: row.twoFactor, staffTwoFactorRequired: row.staffTwoFactorRequired });
         setReady(true);
       })
       .catch((reason: unknown) => {
@@ -126,6 +126,7 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
         email,
         role: current?.role ?? "owner",
         twoFactor: detail.twoFactor ?? current?.twoFactor,
+        staffTwoFactorRequired: current?.staffTwoFactorRequired,
       }));
     }
     window.addEventListener("uniqpay-account", onAccount);
@@ -140,7 +141,9 @@ export function DeskShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    if (!user || user.role !== "owner" || user.twoFactor !== false) return;
+    if (!user || user.twoFactor !== false) return;
+    const mustLock = user.role === "owner" || user.staffTwoFactorRequired === true;
+    if (!mustLock) return;
     if (pathname === "/admin/account") return;
     router.replace("/admin/account");
   }, [user, pathname, router]);

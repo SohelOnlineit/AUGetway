@@ -55,6 +55,7 @@ export default function SmsGatewayPage() {
   const [sendsSms, setSendsSms] = useState(false);
   const [removing, setRemoving] = useState<Handset | null>(null);
   const [busy, setBusy] = useState(false);
+  const [phoneKey, setPhoneKey] = useState("");
 
   async function signOutPhones() {
     if (busy || rows.length === 0) return;
@@ -66,6 +67,22 @@ export default function SmsGatewayPage() {
       load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not sign out the phones");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createPhoneKey() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setPhoneKey("");
+    try {
+      const row = await api<{ secret: string }>("/desk/handsets/pair", { method: "POST" });
+      setPhoneKey(row.secret);
+      load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create a phone key");
     } finally {
       setBusy(false);
     }
@@ -209,8 +226,14 @@ export default function SmsGatewayPage() {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search devices" aria-label="Search" />
           </label>
+          <button type="button" disabled={busy} onClick={() => void createPhoneKey()}>New phone key</button>
           <button type="button" disabled={busy || rows.length === 0} onClick={() => void signOutPhones()}>Sign out every phone</button>
         </div>
+        {phoneKey ? (
+          <p className="muted">
+            Phone key, shown once: <code>{phoneKey}</code>. Type it into the AU-Getway app, then sign in. It is not shown again.
+          </p>
+        ) : null}
         {error ? <p className="error dev-error">{error}</p> : null}
         <div className="dev-body">
           <table className="keys-table dev-table">

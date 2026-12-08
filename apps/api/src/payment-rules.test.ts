@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toPoisha } from "./amount-window.ts";
-import { checkoutStillOpen, paidEqualsPrice, trxAlreadyUsed } from "./payment-rules.ts";
+import { checkoutStillOpen, noticeConfirmsPayment, paidEqualsPrice, trxAlreadyUsed } from "./payment-rules.ts";
 
 test("an amount one poisha off is not the checkout price", () => {
   assert.equal(paidEqualsPrice(toPoisha(100), toPoisha(100)), true);
@@ -15,6 +15,17 @@ test("an expired checkout is not matched", () => {
   assert.equal(checkoutStillOpen("pending", new Date("2026-12-08T12:00:00.000Z"), now), false);
   assert.equal(checkoutStillOpen("waiting", new Date("2026-12-08T11:59:59.000Z"), now), false);
   assert.equal(checkoutStillOpen("paid", new Date("2026-12-08T13:00:00.000Z"), now), false);
+});
+
+test("a received payment message confirms only the same id, the same amount, and an official sender", () => {
+  const price = toPoisha(100);
+  const match = { officialSender: true, portal: false, amountPoisha: price, trx: "8N70O2M4RB" };
+  assert.equal(noticeConfirmsPayment(match, "8N70O2M4RB", price), true);
+  assert.equal(noticeConfirmsPayment(match, "8n70o2m4rb", price), true);
+  assert.equal(noticeConfirmsPayment({ ...match, officialSender: false, portal: true }, "8N70O2M4RB", price), true);
+  assert.equal(noticeConfirmsPayment({ ...match, officialSender: false }, "8N70O2M4RB", price), false);
+  assert.equal(noticeConfirmsPayment({ ...match, amountPoisha: toPoisha(99.99) }, "8N70O2M4RB", price), false);
+  assert.equal(noticeConfirmsPayment({ ...match, trx: "OTHER1234" }, "8N70O2M4RB", price), false);
 });
 
 test("the same transaction id is rejected the second time", () => {

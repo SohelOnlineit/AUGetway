@@ -582,8 +582,8 @@ export default function TransactionsPage() {
             <div className="dev-modal-body">
               <p className="txn-copy">Mark {current.reference} as SUCCESS. The customer is notified if a webhook is set.</p>
               <label><span>Transaction ID</span><input name="providerRef" maxLength={20} defaultValue={current.providerRef ?? ""} placeholder="8N70O2M4RB" /></label>
-              <p className="txn-copy">Staff must enter a transaction ID. The main admin can leave it empty only with a reason and a fresh authenticator code.</p>
-              <label><span>Reason, if there is no transaction ID</span><input name="reason" maxLength={500} placeholder="Why this is being approved" /></label>
+              <p className="txn-copy">Staff can mark this paid only with a transaction ID from a received payment message for this amount. A bank transfer, or any ID that is not in a message, needs the main admin: a reason and a fresh authenticator code.</p>
+              <label><span>Reason, when the ID is not in a payment message</span><input name="reason" maxLength={500} placeholder="Why this is being approved" /></label>
               <label><span>Authenticator code</span><input name="code" inputMode="numeric" maxLength={12} autoComplete="one-time-code" placeholder="123456" /></label>
               {error ? <p className="error">{error}</p> : null}
             </div>

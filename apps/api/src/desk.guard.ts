@@ -8,7 +8,7 @@ import { tokenDevice } from "./desk-device";
 import { currentRequest } from "./request-context";
 import { sessionStamp } from "./session";
 
-export type DeskSession = { sub: string; email: string; actor?: string; stamp?: string; epoch?: number; device: "desk" | "handset" };
+export type DeskSession = { sub: string; email: string; actor?: string; stamp?: string; epoch?: number; device: "desk" | "handset"; hid?: string };
 
 @Injectable()
 export class DeskGuard implements CanActivate {
@@ -41,9 +41,15 @@ export class DeskGuard implements CanActivate {
       if (device === "desk" && (payload.epoch ?? 0) !== user.sessionEpoch) throw new UnauthorizedException("Sign in required");
       const path = (request.originalUrl || request.url || "").split("?")[0] ?? "";
       if (!handsetMayCall(device, path)) throw new UnauthorizedException("This phone sign-in cannot open the desk");
-      if (device === "desk" && !user.deskId && process.env.TWO_FACTOR_OFF !== "1") {
+      const mainAdmin = !user.deskId;
+      let staffMust = false;
+      if (device === "desk" && !mainAdmin && process.env.TWO_FACTOR_OFF !== "1") {
+        const settings = await this.prisma.securitySettings.findUnique({ where: { id: "default" }, select: { requireStaffTwoFactor: true } });
+        staffMust = settings?.requireStaffTwoFactor === true;
+      }
+      if (device === "desk" && (mainAdmin || staffMust) && process.env.TWO_FACTOR_OFF !== "1") {
         const second = await this.prisma.twoFactor.findUnique({ where: { userId: user.id }, select: { enabled: true } });
-        if (!mainAdminMayUseDesk({ device, mainAdmin: true, twoFactorOn: second?.enabled === true, emergencyOff: false, path })) {
+        if (!mainAdminMayUseDesk({ device, mainAdmin, staffToo: staffMust, twoFactorOn: second?.enabled === true, emergencyOff: false, path })) {
           throw new ForbiddenException("Turn on two-factor sign-in before using the desk.");
         }
       }
@@ -54,7 +60,8 @@ export class DeskGuard implements CanActivate {
           info.handsetIssuedAt = payload.iat ?? 0;
         }
       }
-      request.desk = { sub: deskId, email: payload.email, actor: user.id, stamp: payload.stamp, epoch: user.sessionEpoch, device };
+      const hid = device === "handset" && typeof payload.hid === "string" ? payload.hid : undefined;
+      request.desk = { sub: deskId, email: payload.email, actor: user.id, stamp: payload.stamp, epoch: user.sessionEpoch, device, hid };
       return true;
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;

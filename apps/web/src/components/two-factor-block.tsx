@@ -21,6 +21,7 @@ export function TwoFactorBlock({ enabled, onChange }: { enabled: boolean; onChan
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recovery, setRecovery] = useState<string[] | null>(null);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -49,11 +50,12 @@ export function TwoFactorBlock({ enabled, onChange }: { enabled: boolean; onChan
   function turnOn(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
-      await api("/auth/2fa/enable", { method: "POST", body: JSON.stringify({ code }) });
+      const result = await api<{ enabled: boolean; recoveryCodes?: string[] }>("/auth/2fa/enable", { method: "POST", body: JSON.stringify({ code }) });
       setSetup(null);
       setCode("");
       onChange(true);
-      setNote("Two-factor sign-in is on. The next sign-in on the website and on the phone app asks for the code.");
+      setRecovery(result.recoveryCodes ?? []);
+      setNote("");
     });
   }
 
@@ -78,8 +80,8 @@ export function TwoFactorBlock({ enabled, onChange }: { enabled: boolean; onChan
           <h3>Two-factor sign-in {enabled ? "· On" : "· Off"}</h3>
           <p>
             {enabled
-              ? "Signing in needs the password and a 6-digit code from your authenticator app, so a stolen password alone is not enough."
-              : "Add a 6-digit code from an authenticator app (Google Authenticator, Authy, Microsoft Authenticator) to the password. Strongly recommended for the main admin."}
+              ? "Signing in needs the password and a 6-digit code from your authenticator app, or one recovery code. A stolen password alone is not enough."
+              : "Add a 6-digit code from an authenticator app (Google Authenticator, Authy, Microsoft Authenticator) to the password. The main admin must do this. Turning it on also gives one-time recovery codes."}
           </p>
         </div>
       </header>
@@ -127,7 +129,23 @@ export function TwoFactorBlock({ enabled, onChange }: { enabled: boolean; onChan
         </form>
       ) : null}
 
-      {enabled ? (
+      {recovery ? (
+        <div>
+          <p className="account-hint">
+            Write these down and keep them offline. Each code works once if the authenticator phone is lost. They replace the app code at sign-in, and they will not be shown again.
+          </p>
+          <ul>
+            {recovery.map((item) => (
+              <li key={item}><code>{item.slice(0, 5)}-{item.slice(5)}</code></li>
+            ))}
+          </ul>
+          <div className="account-save" style={{ marginTop: 12, padding: 0, background: "transparent", border: 0 }}>
+            <button className="btn" type="button" onClick={() => setRecovery(null)}>I have written these down</button>
+          </div>
+        </div>
+      ) : null}
+
+      {enabled && !recovery ? (
         <form onSubmit={turnOff}>
           <div className="account-grid">
             <label className="account-field">
@@ -135,8 +153,8 @@ export function TwoFactorBlock({ enabled, onChange }: { enabled: boolean; onChan
               <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} autoComplete="current-password" />
             </label>
             <label className="account-field">
-              <span className="account-label">Code shown in the app</span>
-              <input inputMode="numeric" value={code} onChange={(event) => setCode(event.target.value)} required pattern="[0-9 ]{6,7}" maxLength={7} placeholder="123456" autoComplete="one-time-code" />
+              <span className="account-label">Authenticator code or a recovery code</span>
+              <input value={code} onChange={(event) => setCode(event.target.value)} required maxLength={24} placeholder="123456" autoComplete="one-time-code" />
             </label>
           </div>
           <div className="account-save" style={{ marginTop: 16, padding: 0, background: "transparent", border: 0 }}>

@@ -85,7 +85,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 | AG-05 | Medium | অথ | ব্রাউজার নয় এমন লগইনে Turnstile এড়ানো | Fixed |
 | AG-06 | Medium | অথ | মেইন অ্যাডমিনে 2FA বাধ্য নয় | Fixed |
 | AG-07 | Medium | API | রেট লিমিট মেমোরিতে; লুপব্যাকে বন্ধ | Fixed |
-| AG-08 | Low | ইনফো | `/api/health` সার্ভিস নাম (পাবলিক নয়) | Pending |
+| AG-08 | Low | ইনফো | `/api/health` সার্ভিস নাম (পাবলিক নয়) | Fixed |
 | AG-09 | Medium | ইনফ্রা | অরিজিন Cloudflare-এর পেছনে বাধ্য নয় (E4) | Manual |
 | AG-10 | Low | ডিপেন্ডেন্সি | `pnpm audit`: `cross-spawn`, `picomatch` (বেশিরভাগ CLI) | Fixed |
 | AG-11 | High | SMS | অফিসিয়াল নয় এমন সেন্ডার দিয়ে পেমেন্ট ম্যাচ | Fixed |
@@ -146,7 +146,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 
 স্ক্রিপ্ট লগইনে উইজেট এড়াতে পারে। লগইন পাথ কাস্টমার-পাবলিক নয় (`customer-path.ts` তালিকায় নেই), তাই অফিস/সেভড IP ছাড়া আগেই 403। IP অ্যালাউ চওড়া হলে ব্রুটফোর্স সহজ হয়। রেট: লগইন 30/900s (`pay.controller.ts` 68) + `assertLoginOpen` (`session.ts` 15–18)। ভুল ইমেইল ও পাসওয়ার্ড একই বার্তা (`pay.service.ts` 597–599)। bcrypt cost 12 (`pay.service.ts` 655, 685)।
 
-ফিক্স: Turnstile স্কিপ শুধু `AU-Getway/` User-Agent। পরিশ্রম: ছোট। ফোন লগইন টেস্ট লাগবে।
+ফিক্স: User-Agent স্কিপ সরানো। অ্যান্ড্রয়েড অ্যাপ Turnstile এড়ায় শুধু ডেস্ক-ইস্যু করা ফোন-কি দিয়ে (`Handset.loginSecretHash`)। পরিশ্রম: মাঝারি। নতুন অ্যাপ বিল্ড লাগবে।
 
 ### AG-06 — Medium — 2FA ঐচ্ছিক
 
@@ -165,7 +165,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 
 `pay.controller.ts` 62–64: `{ ok: true, service: "uniqpay" }`। পাথ `customerApiPath`-এ নেই, তাই পাবলিক ইন্টারনেট থেকে নেটওয়ার্ক গেট 403 দেওয়ার কথা। AmarPin-এর মতো খোলা `/api/health` ডিপেন্ডেন্সি ডাম্প এখানে দেখা যায়নি।
 
-ফিক্স (ঐচ্ছিক): পাবলিক হলে শুধু `{ "status": "ok" }`। পরিশ্রম: ছোট।
+ফিক্স: উত্তর শুধু `{ ok: true }`। পরিশ্রম: ছোট।
 
 ### AG-09 — Medium — CDN/WAF (E4) — ম্যানুয়াল
 
@@ -232,7 +232,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 
 ### AG-02
 
-স্টাফ TrxID ছাড়া `paid` করতে পারে না। মেইন অ্যাডমিন পারে: কারণ ৮–৫০০ অক্ষর, চালু 2FA-এর নতুন কোড, `PaymentSecurityEvent` `manual_override` (কে, কখন, চেকআউট, টাকা, কারণ)। ওয়েবহুকে `source: "manual_override"`। এক TrxID `SpentTrx` ইউনিকে আছে; চেকআউট সারিতে পার্শিয়াল ইউনিক ইনডেক্স SQL ফাইলে, এখনও চালানো হয়নি।
+স্টাফ TrxID ছাড়া `paid` করতে পারে না। যেকোনো লেখাও যথেষ্ট নয়: TrxID এই ডেস্কের পাওয়া SMS বা bKash পোর্টাল নোটিশে থাকতে হবে, অ্যামাউন্ট পয়সা পর্যন্ত এক, এবং অন্য চেকআউটে খরচ হয়নি (`noticeConfirmsPayment`, `paymentNoticeMatches`)। ব্যাংক ট্রান্সফার বা মেসেজ ছাড়া অন্য কিছু মেইন অ্যাডমিনের ওভাররাইড: কারণ ৮–৫০০ অক্ষর, চালু 2FA-এর নতুন কোড, `PaymentSecurityEvent` `manual_override`। ওয়েবহুকে `source: "manual_override"`। ওভাররাইডে লেখা TrxIDও সেভ হয়, যাতে সেটা আবার ব্যবহার না হয়। এক TrxID `SpentTrx` ইউনিকে আছে; চেকআউট সারিতে পার্শিয়াল ইউনিক ইনডেক্স SQL ফাইলে, এখনও চালানো হয়নি।
 
 ### AG-01
 
@@ -258,13 +258,13 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 | Manual | সার্ভারে আপনাকে করতে হবে |
 
 - **AG-01 Fixed.** কুকি সেশন। চালু করতে SQL-এর `sessionEpoch` ও `tokenHash` লাগবে — সেই চালানো **Manual** (`MANUAL_ACTIONS.md`)।
-- **AG-02 Fixed.** স্টাফ / 2FA ওভাররাইড। TrxID ইউনিক ইনডেক্স একই SQL-এ, এখনও চালানো হয়নি।
+- **AG-02 Fixed.** স্টাফ শুধু মিলে যাওয়া SMS/পোর্টাল TrxID দিয়ে `paid` করতে পারে। না মিললে মেইন অ্যাডমিনের 2FA ওভাররাইড। TrxID ইউনিক ইনডেক্স একই SQL-এ, এখনও চালানো হয়নি।
 - **AG-03 Fixed.** `script-src` আর `'unsafe-inline'` নয়। প্রতি রিকোয়েস্টে nonce (`apps/web/src/middleware.ts`)। স্টাইল এখনও `'unsafe-inline'` (পেজের ইনলাইন স্টাইল)।
 - **AG-04 Fixed.** nginx স্নিপেট থেকে ডুপ্লিকেট হেডার সরানো। হেডার Next ও Helmet-এ। লাইভ কনফিগ যদি পুরনো স্নিপেট থাকে, ডিপ্লয়ের সময় মেলাতে হবে।
-- **AG-05 Fixed.** Turnstile শুধু `AU-Getway/` User-Agent এড়ানো হয়। `Sec-Fetch-Site` না থাকলে আর স্কিপ হয় না।
-- **AG-06 Fixed.** মেইন অ্যাডমিনের 2FA বন্ধ থাকলে ডেস্ক বন্ধ, শুধু অ্যাকাউন্ট পড়া, লগআউট, এবং 2FA চালু করার পথ খোলা। ফোন অ্যাপ এই গেটের বাইরে। `TWO_FACTOR_OFF=1` ইমার্জেন্সি সুইচ আগের মতো।
+- **AG-05 Fixed.** যে ক্লায়েন্ট Turnstile দেখাতে পারে না সে অ্যান্ড্রয়েড অ্যাপ। User-Agent (`AU-Getway/`) দিয়ে আর এড়ানো যায় না — সেটা যে কেউ বসাতে পারে। এড়ানো যায় শুধু ডেস্কের Devices থেকে তৈরি ফোন-কি দিয়ে, যার হ্যাশ `Handset.loginSecretHash`-এ থাকে। কি না মিললে সেশন হয় না।
+- **AG-06 Fixed.** মেইন অ্যাডমিনের 2FA বন্ধ থাকলে ডেস্ক বন্ধ, শুধু অ্যাকাউন্ট পড়া, লগআউট, এবং 2FA চালু করার পথ খোলা। চালু করলে আটটা একবার-ব্যবহারযোগ্য রিকভারি কোড দেখায়, ডাটাবেসে শুধু হ্যাশ। স্টাফের জন্য একই বাধ্যতা `SecuritySettings.requireStaffTwoFactor` (ডিফল্ট বন্ধ)। ফোন হারালে আগে রিকভারি কোড, না থাকলে `MANUAL_ACTIONS.md`-এর SQL। `TWO_FACTOR_OFF=1` ইমার্জেন্সি সুইচ আগের মতো।
 - **AG-07 Fixed** ক্লায়েন্ট IP-র জন্য। প্রসেস একটা (`uniqpay-api.service`, PM2 নয়), তাই মেমোরি লিমিট গুণ হচ্ছে না। nginx `limit_req` লেখা আছে `SERVER_HARDENING.md`-এ — সার্ভারে বসানো **Manual**।
-- **AG-08 Pending.** হেলথ উত্তর আগের মতো। পাবলিক নয়।
+- **AG-08 Fixed.** `/api/health` এখন শুধু `{ ok: true }`।
 - **AG-09 Manual.** Cloudflare, `real_ip`, ফায়ারওয়াল — `SERVER_HARDENING.md`।
 - **AG-10 Fixed.** `cross-spawn` 7.1.2, `picomatch` 4.0.7। পুরনো `picomatch` 2.3.2 অন্য টুলের জন্য লকে আছে।
 - **AG-11–AG-13, AG-15, AG-16 Fixed.**

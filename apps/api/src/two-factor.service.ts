@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { PrismaService } from "./prisma.service";
 import { secretBox } from "./secret-box";
 import { assertLoginOpen, clearLoginFailure, noteLoginFailure } from "./session";
+import { hashRecoveryCode, newRecoveryCodes, normalizeRecoveryCode } from "./recovery-code";
 import { matchTotp, newTotpSecret, otpauthUrl } from "./totp";
 
 function context(userId: string) {
@@ -37,7 +38,7 @@ export class TwoFactorService {
     const given = cleanCode(code);
     if (!given) return "missing";
     const step = matchTotp(secretBox().open(row.secret, context(userId)), given, Date.now(), row.lastStep);
-    if (step === null) return "wrong";
+    if (step === null) return (await this.consumeRecovery(userId, given)) ? "ok" : "wrong";
     // Two requests with the same code race here, and only the first one moves lastStep forward.
     const claimed = await this.prisma.twoFactor.updateMany({ where: { userId, lastStep: { lt: step } }, data: { lastStep: step } });
     return claimed.count === 1 ? "ok" : "wrong";
@@ -71,8 +72,13 @@ export class TwoFactorService {
       throw new BadRequestException("That code is not right. Check the code in your app and try again.");
     }
     clearLoginFailure(subject, address);
-    await this.prisma.twoFactor.update({ where: { userId }, data: { enabled: true, lastStep: step } });
-    return { enabled: true };
+    const codes = newRecoveryCodes();
+    await this.prisma.$transaction([
+      this.prisma.twoFactor.update({ where: { userId }, data: { enabled: true, lastStep: step } }),
+      this.prisma.twoFactorRecovery.deleteMany({ where: { userId } }),
+      this.prisma.twoFactorRecovery.createMany({ data: codes.map((item) => ({ userId, codeHash: item.hash })) }),
+    ]);
+    return { enabled: true, recoveryCodes: codes.map((item) => item.plain) };
   }
 
   /** Needs both the password and a current code, so a stolen sign-in token alone cannot switch it off. */
@@ -82,13 +88,28 @@ export class TwoFactorService {
     assertLoginOpen(subject, address);
     const row = await this.prisma.twoFactor.findUnique({ where: { userId } });
     if (!row || !row.enabled) return { enabled: false };
-    const step = matchTotp(secretBox().open(row.secret, context(userId)), cleanCode(code), Date.now(), row.lastStep);
-    if (step === null) {
+    const given = cleanCode(code);
+    const step = matchTotp(secretBox().open(row.secret, context(userId)), given, Date.now(), row.lastStep);
+    const recovered = step === null && (await this.consumeRecovery(userId, given));
+    if (step === null && !recovered) {
       noteLoginFailure(subject, address);
       throw new BadRequestException("That code is not right. Wait for the next code and try again.");
     }
-    await this.prisma.twoFactor.deleteMany({ where: { userId } });
+    await this.prisma.$transaction([
+      this.prisma.twoFactor.deleteMany({ where: { userId } }),
+      this.prisma.twoFactorRecovery.deleteMany({ where: { userId } }),
+    ]);
     return { enabled: false };
+  }
+
+  /** Marks one unused recovery code as used. A short authenticator code is not tried as a recovery code. */
+  private async consumeRecovery(userId: string, code: string): Promise<boolean> {
+    if (normalizeRecoveryCode(code).length < 8) return false;
+    const claimed = await this.prisma.twoFactorRecovery.updateMany({
+      where: { userId, codeHash: hashRecoveryCode(code), usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return claimed.count === 1;
   }
 
   private async checkPassword(userId: string, password: string, address: string) {

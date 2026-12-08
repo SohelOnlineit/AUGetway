@@ -32,6 +32,7 @@ model DeskUser {
   customers    Customer[]
   brand        BrandSetting?
   twoFactor    TwoFactor?
+  recoveryCodes TwoFactorRecovery[]
   domains      SiteDomain[]
 }
 
@@ -68,6 +69,19 @@ model TwoFactor {
   /// The last 30-second step that was accepted, so one code cannot be used twice.
   lastStep  Int      @default(0)
   createdAt DateTime @default(now())
+}
+
+/// One-time backup codes for a lost authenticator. The plain code is shown once. Only the hash is stored.
+model TwoFactorRecovery {
+  id        String    @id @default(cuid())
+  userId    String
+  user      DeskUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, codeHash])
+  @@index([userId])
 }
 
 model WalletMethod {
@@ -215,8 +229,10 @@ model Handset {
   battery    Int?
   simSlot    Int           @default(0)
   lastSeenAt DateTime?
-  /// sha256 of the phone token bound to this device, or "revoked:<hash>" after the desk revokes it.
+  /// sha256 of the phone token bound to this device, or "revoked:<unix ms>" after the desk revokes it.
   tokenHash  String        @default("")
+  /// sha256 of the desk-issued phone key. Empty until the desk creates a key. The plain key is never stored.
+  loginSecretHash String   @default("")
   createdAt  DateTime      @default(now())
   notices    InboxNotice[]
   outbound   OutboundSms[]
@@ -366,6 +382,8 @@ model SecuritySettings {
   turnstileSecretKey String   @default("")
   /// The check runs only when this is true and both keys are saved. A live test must pass before it can be turned on.
   turnstileEnabled   Boolean  @default(false)
+  /// When true, a staff account must turn on two-factor before the desk opens. The main admin always must.
+  requireStaffTwoFactor Boolean @default(false)
   updatedAt          DateTime @updatedAt
 }
 

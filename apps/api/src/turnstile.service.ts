@@ -5,7 +5,7 @@ type SiteverifyResponse = { success?: boolean };
 
 type TurnstileKeys = { siteKey: string; secret: string; enabled: boolean; active: boolean };
 
-export type TurnstileView = { siteKey: string; secretSet: boolean; enabled: boolean };
+export type TurnstileView = { siteKey: string; secretSet: boolean; enabled: boolean; requireStaffTwoFactor: boolean };
 
 const SETTINGS_ID = "default";
 const CACHE_MS = 15_000;
@@ -36,12 +36,23 @@ export class TurnstileService {
       siteKey: row?.turnstileSiteKey?.trim() ?? "",
       secretSet: Boolean(row?.turnstileSecretKey?.trim()),
       enabled: row?.turnstileEnabled === true,
+      requireStaffTwoFactor: row?.requireStaffTwoFactor === true,
     };
   }
 
-  async update(input: { siteKey?: string; secretKey?: string; enabled?: boolean; token?: string }): Promise<TurnstileView> {
-    if (input.siteKey === undefined && input.secretKey === undefined && input.enabled === undefined) {
+  async update(input: { siteKey?: string; secretKey?: string; enabled?: boolean; token?: string; requireStaffTwoFactor?: boolean }): Promise<TurnstileView> {
+    const keysTouched = input.siteKey !== undefined || input.secretKey !== undefined || input.enabled !== undefined;
+    if (!keysTouched && input.requireStaffTwoFactor === undefined) {
       throw new BadRequestException("Nothing to save.");
+    }
+    if (!keysTouched && input.requireStaffTwoFactor !== undefined) {
+      await this.prisma.securitySettings.upsert({
+        where: { id: SETTINGS_ID },
+        create: { id: SETTINGS_ID, requireStaffTwoFactor: input.requireStaffTwoFactor },
+        update: { requireStaffTwoFactor: input.requireStaffTwoFactor },
+      });
+      this.cache = null;
+      return this.adminView();
     }
     const existing = await this.prisma.securitySettings.findUnique({ where: { id: SETTINGS_ID } });
     const oldSite = existing?.turnstileSiteKey?.trim() ?? "";

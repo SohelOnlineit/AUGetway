@@ -11,13 +11,15 @@ import { JwtService } from "@nestjs/jwt";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import { paidFitsCheckout, toPoisha } from "./amount-window";
-import { checkoutStillOpen, paidEqualsPrice, trxAlreadyUsed } from "./payment-rules";
+import { checkoutStillOpen, noticeConfirmsPayment, paidEqualsPrice, trxAlreadyUsed } from "./payment-rules";
 import { SecretBox, secretBox } from "./secret-box";
 import { SiteDomainService } from "./site-domain.service";
 import { TwoFactorService } from "./two-factor.service";
 import { manualPaidMode } from "./manual-paid";
 import { currentRequest } from "./request-context";
 import { DESK_TOKEN_SECONDS } from "./desk-cookie";
+import { phoneKeyPresented } from "./desk-device";
+import { hashPhoneKey, newPhoneKey } from "./phone-key";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
@@ -591,12 +593,22 @@ export class PayService implements OnModuleInit {
     }
   }
 
-  async login(email: string, password: string, client?: string, address = "", code?: string) {
+  async login(email: string, password: string, client: "desk" | "handset" = "desk", address = "", code?: string, deviceKey?: string) {
     const normalized = email.trim().toLowerCase();
     assertLoginOpen(normalized, address);
+    const phone = client === "handset" && phoneKeyPresented(deviceKey);
+    // A random string is not enough to skip the password check's bot wall. The key must already be on a handset.
+    const handset = phone
+      ? await this.prisma.handset.findFirst({ where: { loginSecretHash: hashPhoneKey(deviceKey ?? "") } })
+      : null;
+    if (client === "handset" && !handset?.loginSecretHash) {
+      noteLoginFailure(normalized, address);
+      throw new UnauthorizedException("This phone key is not registered on the desk.");
+    }
     const user = await this.prisma.deskUser.findUnique({ where: { email: normalized } });
     const matches = await bcrypt.compare(password, user?.passwordHash ?? paddingHash);
-    if (!user || !matches) {
+    const ownsPhone = !handset || (user ? (user.deskId ?? user.id) === handset.ownerId : false);
+    if (!user || !matches || !ownsPhone) {
       noteLoginFailure(normalized, address);
       throw new UnauthorizedException("Email or password is wrong");
     }
@@ -609,9 +621,8 @@ export class PayService implements OnModuleInit {
       throw new UnauthorizedException("That code is wrong or was already used. Wait for the next code and try again.");
     }
     clearLoginFailure(normalized, address);
-    // Both the website and the phone keep a sign-in for 10 years. The phone mark is only for the app,
-    // including a staff account that runs that phone. A website sign-in never gets it.
-    return this.session(user, client === "handset" ? "handset" : "desk");
+    if (handset) return this.session(user, "handset", handset.id);
+    return this.session(user, "desk");
   }
 
   async me(userId: string) {
@@ -620,9 +631,11 @@ export class PayService implements OnModuleInit {
     // A sign-in that is still valid is replaced with a fresh 10-year website token, so an older
     // sign-in does not end while the person is still using the desk. This is never a phone token.
     const signed = this.session(user, "desk");
+    const settings = await this.prisma.securitySettings.findUnique({ where: { id: "default" }, select: { requireStaffTwoFactor: true } });
     return {
       ...signed.user,
       twoFactor: await this.twoFactor.enabled(user.id),
+      staffTwoFactorRequired: settings?.requireStaffTwoFactor === true,
       accessToken: signed.accessToken,
     };
   }
@@ -1155,7 +1168,8 @@ export class PayService implements OnModuleInit {
       return this.checkoutCard(updated, false);
     }
     const effective = ref || normalizeTrxRef(row.providerRef ?? "");
-    const twoFactor = effective ? "ok" : await this.twoFactor.verifyLogin(input?.actorId || ownerId, input?.code);
+    const smsMatched = effective ? await this.paymentNoticeMatches(ownerId, effective, Number(row.payable)) : false;
+    const twoFactor = effective && smsMatched ? "ok" : await this.twoFactor.verifyLogin(input?.actorId || ownerId, input?.code);
     let mode: "trx" | "override";
     try {
       mode = manualPaidMode({
@@ -1163,15 +1177,19 @@ export class PayService implements OnModuleInit {
         providerRef: effective,
         reason: input?.reason ?? "",
         twoFactor,
+        smsMatched,
       });
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (code === "STAFF_NEEDS_TRX") throw new ForbiddenException("Enter the transaction ID. Only the main admin can approve without one.");
-      if (code === "REASON_REQUIRED") throw new BadRequestException("Write why this payment is being approved without a transaction ID.");
-      if (code === "TWO_FACTOR_OFF") throw new BadRequestException("Turn on two-factor sign-in before approving without a transaction ID.");
+      if (code === "STAFF_NEEDS_SMS") {
+        throw new ForbiddenException("That transaction ID is not in a received payment message for this amount. A bank transfer needs the main admin.");
+      }
+      if (code === "REASON_REQUIRED") throw new BadRequestException("Write why this payment is being approved without a matching payment message.");
+      if (code === "TWO_FACTOR_OFF") throw new BadRequestException("Turn on two-factor sign-in before approving without a matching payment message.");
       throw new BadRequestException("That code is wrong or was already used. Wait for the next code and try again.");
     }
-    const nextRef = mode === "trx" ? effective : "";
+    const nextRef = effective;
     const reason = (input?.reason ?? "").trim();
     const updated = await this.prisma.$transaction(async (tx) => {
       if (nextRef) await this.lockKey(tx, `${ownerId}:${nextRef}`);
@@ -1204,6 +1222,37 @@ export class PayService implements OnModuleInit {
     });
     this.notifyGateway(updated, mode === "override" ? "manual_override" : undefined);
     return this.checkoutCard(updated, false);
+  }
+
+  /** A staff TrxID must be on an unused received payment message for this checkout's amount. */
+  private async paymentNoticeMatches(ownerId: string, ref: string, payable: number): Promise<boolean> {
+    const price = toPoisha(payable);
+    const notices = await this.prisma.inboxNotice.findMany({
+      where: {
+        handset: { ownerId },
+        OR: [
+          { receivedKey: { equals: ref, mode: "insensitive" } },
+          { body: { contains: ref, mode: "insensitive" } },
+        ],
+      },
+      select: { sender: true, body: true, source: true, receivedKey: true },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return notices.some((notice) => {
+      const trx = readTrxId(notice.body) || normalizeTrxRef(notice.receivedKey ?? "");
+      const amount = readPaidAmount(notice.body);
+      return noticeConfirmsPayment(
+        {
+          officialSender: isPaymentSender(notice.sender),
+          portal: notice.source === "bkash_portal",
+          amountPoisha: toPoisha(amount ?? Number.NaN),
+          trx,
+        },
+        ref,
+        price,
+      );
+    });
   }
 
   async editCheckout(
@@ -2502,7 +2551,51 @@ export class PayService implements OnModuleInit {
     return true;
   }
 
-  async pulse(userId: string, input: { uid: string; label?: string; model?: string; battery?: number }) {
+  async pairHandset(ownerId: string) {
+    const secret = newPhoneKey();
+    const handset = await this.prisma.handset.create({
+      data: {
+        ownerId,
+        uid: `pair:${randomBytes(9).toString("hex")}`,
+        label: "New phone",
+        loginSecretHash: hashPhoneKey(secret),
+      },
+    });
+    return { id: handset.id, secret };
+  }
+
+  async pulse(userId: string, input: { uid: string; label?: string; model?: string; battery?: number }, pairedId?: string) {
+    if (pairedId) {
+      const paired = await this.prisma.handset.findFirst({ where: { id: pairedId, ownerId: userId } });
+      if (paired?.uid.startsWith("pair:")) {
+        const taken = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
+        if (taken && taken.id !== paired.id) {
+          if (taken.ownerId !== userId) throw new ForbiddenException("This device is already registered");
+          const savedHash = paired.loginSecretHash;
+          await this.prisma.handset.delete({ where: { id: paired.id } });
+          const handset = await this.bindHandsetToken(await this.prisma.handset.update({
+            where: { id: taken.id },
+            data: { loginSecretHash: savedHash, model: input.model, battery: input.battery, lastSeenAt: new Date() },
+          }));
+          return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
+        }
+        try {
+          const handset = await this.bindHandsetToken(await this.prisma.handset.update({
+            where: { id: paired.id },
+            data: {
+              uid: input.uid,
+              model: input.model,
+              battery: input.battery,
+              lastSeenAt: new Date(),
+              ...(input.label?.trim() ? { label: input.label.trim() } : {}),
+            },
+          }));
+          return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
+        } catch (error) {
+          if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
+        }
+      }
+    }
     const existing = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
     if (existing) {
       if (existing.ownerId !== userId) throw new ForbiddenException("This device is already registered");
@@ -3244,7 +3337,7 @@ export class PayService implements OnModuleInit {
     if (!user || user.deskId) throw new ForbiddenException("Only the main admin can open accounts");
   }
 
-  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string; sessionEpoch?: number }, device: "desk" | "handset" = "desk") {
+  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string; sessionEpoch?: number }, device: "desk" | "handset" = "desk", handsetId?: string) {
     const accessToken = this.jwt.sign({
       sub: user.deskId ?? user.id,
       email: user.email,
@@ -3253,6 +3346,7 @@ export class PayService implements OnModuleInit {
       epoch: user.sessionEpoch ?? 0,
       // The website token must not be able to call the phone routes. See tokenDevice.
       device,
+      ...(handsetId ? { hid: handsetId } : {}),
     }, { expiresIn: device === "handset" ? "30d" : DESK_TOKEN_SECONDS });
     return {
       accessToken,

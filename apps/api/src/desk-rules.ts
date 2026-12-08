@@ -40,11 +40,14 @@ export function handsetMayCall(device: "desk" | "handset", path: string): boolea
 export function mainAdminMayUseDesk(input: {
   device: "desk" | "handset";
   mainAdmin: boolean;
+  /** Staff must turn two-factor on when the desk setting says so. */
+  staffToo?: boolean;
   twoFactorOn: boolean;
   emergencyOff: boolean;
   path: string;
 }): boolean {
-  if (input.device !== "desk" || !input.mainAdmin || input.twoFactorOn || input.emergencyOff) return true;
+  const must = input.mainAdmin || input.staffToo === true;
+  if (input.device !== "desk" || !must || input.twoFactorOn || input.emergencyOff) return true;
   const path = (input.path.split("?")[0] ?? "").replace(/\/+$/, "") || "/";
   return SETUP_PATHS.some((item) => path === item);
 }

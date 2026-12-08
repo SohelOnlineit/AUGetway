@@ -35,6 +35,7 @@ export class TurnstileController {
       secretKey: body.secretKey,
       enabled: body.enabled,
       token: body.turnstileToken,
+      requireStaffTwoFactor: body.requireStaffTwoFactor,
     });
   }
 }

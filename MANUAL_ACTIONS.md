@@ -1,66 +1,87 @@
 # আপনার হাতে করার কাজ
 
-এই ফাইল Phase 2 (`security-hardening`) এর পর। কোড পুশ হলেও লাইভ সাইট নিজে বদলায় না। **এখন `update.sh` চালাবেন না।** আগে নিচের SQL।
+এই ফাইল `security-hardening` ব্রাঞ্চের। কোড পুশ হলেও লাইভ সাইট নিজে বদলায় না। **`main`-এ মার্জ এবং `update.sh` আপনি করবেন।** SQL এই ফাইলের ধাপ অনুসারে, ব্যাকআপ ও ডুপ্লিকেট চেকের পরে।
 
-## ১. ডাটাবেস — আগে জিজ্ঞেস করা হয়েছে, এখনও চালানো হয়নি
+`update.sh` শুধু `origin/main` টানে। এই ব্রাঞ্চ `main`-এ মার্জ হওয়ার আগে সার্ভারে চালালে এই পরিবর্তন উঠবে না।
+
+## ডিপ্লয় চেকলিস্ট
+
+এই ক্রমে। একটা ধাপ না হয়ে থাকলে পরেরটা শুরু করবেন না।
+
+### ১. ব্যাকআপ
+
+সার্ভারে, রিপোর বাইরে ডাম্প রাখুন। ডাম্প গিটে কমিট করবেন না। `.env` প্রিন্ট করবেন না। Neon হলে pooler বাদ দিয়ে সরাসরি ঠিকানা দিন (`-pooler` সরিয়ে)।
+
+```bash
+cd /var/www/pay.uniqbd.com
+set -a
+. ./.env
+set +a
+DIRECT_URL="${DATABASE_URL//-pooler/}"
+mkdir -p /var/www/pay.uniqbd.com/backups
+pg_dump "$DIRECT_URL" --format=custom --no-owner --file "/var/www/pay.uniqbd.com/backups/uniqpay-before-security-$(date +%F-%H%M).dump"
+```
+
+`pg_dump` না থাকলে Neon কনসোল থেকে একই ডাটাবেসের ব্যাকআপ নিন, তারপর এগোন।
+
+### ২. ডুপ্লিকেট TrxID (শুধু পড়া)
+
+এই কোয়েরি কিছু লেখে না। একটাও সারি এলে পরের ধাপের ইউনিক ইনডেক্স বসবে না, এবং সেই সারি আগের কোনো এক TrxID দুই চেকআউটে লেগে থাকার চিহ্ন হতে পারে। সারি দেখে মুছে ইনডেক্স জোর করে বসাবেন না। থামুন এবং সারিগুলো দেখুন।
+
+```sql
+SELECT c."id", c."ownerId", c."publicId", c."status", c."providerRef", c."payable", c."createdAt"
+FROM "Checkout" c
+JOIN (
+  SELECT "ownerId", "providerRef"
+  FROM "Checkout"
+  WHERE "providerRef" IS NOT NULL AND "providerRef" <> ''
+  GROUP BY 1, 2
+  HAVING COUNT(*) > 1
+) d ON d."ownerId" = c."ownerId" AND d."providerRef" = c."providerRef"
+ORDER BY c."ownerId", c."providerRef", c."createdAt";
+```
+
+খালি ফল মানে ইনডেক্স বসতে পারে।
+
+### ৩. মাইগ্রেশন
 
 ফাইল: `apps/api/prisma/manual/2026-12-08-security-hardening.sql`
 
-এতে তিনটি জিনিস:
+এতে যা আছে, এই ক্রমে:
 
-- `DeskUser.sessionEpoch` — লগআউট ও পাসওয়ার্ড বদলে পুরনো ডেস্ক সেশন বন্ধ
-- `Handset.tokenHash` — কোন ফোনের টোকেন বাঁধা, ডেস্ক থেকে রিভোক
-- এক ডেস্কে একই TrxID দুই চেকআউটে রাখা যাবে না
+1. `DeskUser.sessionEpoch` — লগআউট ও পাসওয়ার্ড বদলে পুরনো ডেস্ক সেশন বন্ধ
+2. `Handset.tokenHash` — কোন ফোনের টোকেন বাঁধা, ডেস্ক থেকে রিভোক
+3. `Handset.loginSecretHash` — ডেস্ক থেকে দেওয়া ফোন-কি-এর হ্যাশ। খালি সারিতে ইউনিক নয়
+4. `Checkout (ownerId, providerRef)` পার্শিয়াল ইউনিক ইনডেক্স — এক ডেস্কে এক TrxID একবার
+5. `SecuritySettings.requireStaffTwoFactor` — স্টাফের জন্য 2FA বাধ্য করার সুইচ, ডিফল্ট বন্ধ
+6. `TwoFactorRecovery` টেবিল — একবার-ব্যবহারযোগ্য রিকভারি কোডের হ্যাশ
 
-চালানোর আগে ডুপ্লিকেট দেখুন। সারি এলে ইনডেক্স বসবে না:
+চালান (`ON_ERROR_STOP` যাতে মাঝপথে থেমে যায়):
 
-```sql
-SELECT "ownerId", "providerRef", COUNT(*)
-FROM "Checkout"
-WHERE "providerRef" IS NOT NULL AND "providerRef" <> ''
-GROUP BY 1, 2
-HAVING COUNT(*) > 1;
+```bash
+cd /var/www/pay.uniqbd.com
+set -a
+. ./.env
+set +a
+DIRECT_URL="${DATABASE_URL//-pooler/}"
+psql -v ON_ERROR_STOP=1 "$DIRECT_URL" -f apps/api/prisma/manual/2026-12-08-security-hardening.sql
 ```
 
-ডুপ্লিকেট না থাকলে, আপনি বললে, এই SQL চালানো যাবে। `prisma migrate reset` বা `db push --accept-data-loss` চালাবেন না।
+`prisma migrate reset` বা `db push --accept-data-loss` চালাবেন না।
 
-## ২. তারপর ডিপ্লয়
+### ৪. কোড ডিপ্লয়
 
-SQL হয়ে গেলে সার্ভারে:
+`security-hardening` `main`-এ মার্জ হওয়ার পরে:
 
 ```bash
 sudo bash /var/www/pay.uniqbd.com/deploy/ubuntu/update.sh
 ```
 
-SQL ছাড়া নতুন API উঠলে ডেস্ক লগইন ৫০০ দেবে, কারণ কলাম তখনও নেই।
+SQL-এর আগে নতুন API উঠলে ডেস্ক লগইন ৫০০ দেবে, কারণ কলাম তখনও নেই।
 
-## ৩. ডেস্কে আবার লগইন
+### ৫. লাইভ nginx
 
-পুরনো দশ বছরের ডেস্ক টোকেন আর চলবে না। `https://pay.uniqbd.com/au` (এবং pay.amarpin.com) থেকে আবার ঢুকুন। সেশন এখন আট ঘণ্টা, ব্রাউজার কুকিতে। লগআউট বা পাসওয়ার্ড বদলালে সেই সেশন বন্ধ।
-
-ফোন অ্যাপের পুরনো সাইন-ইন ভাঙার কথা নয়। নতুন করে লগইন করলে টোকেন ত্রিশ দিনের। ডেস্কের ফোন তালিকা থেকে একটা ফোন রিভোক করলে শুধু সেই ফোনকে আবার সাইন-ইন করতে হবে।
-
-## ৪. TrxID ছাড়া পেইড
-
-সাধারণ স্টাফকে ট্রানজ্যাকশন আইডি দিতে হবে। মেইন অ্যাডমিন খালি রাখতে পারবেন শুধু কারণ লিখে এবং অথেন্টিকেটরের নতুন কোড দিয়ে। তার আগে অ্যাকাউন্টে 2FA চালু থাকতে হবে। `TWO_FACTOR_OFF=1` থাকলে এই ওভাররাইড বন্ধ।
-
-## ৫. মার্চেন্ট ওয়েবহুক সিক্রেট
-
-সেটিংসে ওয়েবহুক সিক্রেট সেভ করুন। খালি থাকলে কল সিগনেচার ছাড়াই যায়, আগের মতো। সিক্রেট থাকলে দোকান `x-webhook-timestamp` ও `x-webhook-signature` মিলিয়ে নেবে (`timestamp.body`, HMAC-SHA256, ৩০০ সেকেন্ড)। একই `event_id` দুবার এলে দোকান দ্বিতীয় বার ডেলিভারি দেবে না।
-
-ওয়েবহুক ঠিকানা সেট থাকলে success/cancel URL সেই হোস্টের হতে হবে। ঠিকানা না থাকলে ক্রেতা দোকানের সাইটে ফেরে না, গেটওয়ের নিজের পেজে থাকে।
-
-## ৬. সব ফোন থেকে সাইন-আউট
-
-SQL ও ডিপ্লয়ের পর ডেস্ক → Devices → **Sign out every phone**। পুরনো দশ বছরের ফোন টোকেন তখন বন্ধ। প্রতিটি ফোনে আবার সাইন-ইন করতে হবে। নতুন টোকেন ত্রিশ দিনের এবং শুধু ফোনের endpoint-এ।
-
-## ৭. মেইন অ্যাডমিন 2FA
-
-মেইন অ্যাডমিনের অথেন্টিকেটর বন্ধ থাকলে ডেস্কের বাকি পাতা খুলবে না। অ্যাকাউন্ট পাতা থেকে চালু করুন। ফোন অ্যাপ আগের মতো চলবে।
-
-## ৮. nginx
-
-`SERVER_HARDENING.md`-এর ক্লায়েন্ট IP অংশ। লাইভ কনফিগে এই দুই লাইন আছে কিনা দেখুন:
+রিপোর স্নিপেট আর `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` যোগ করে না। সেগুলো Next.js ও API দেয়। লাইভ সাইটের কনফিগে এই `add_header` লাইনগুলো যদি থেকে যায়, প্রতিটি রেসপন্সে হেডার দুবার যায়। সেই ডুপ্লিকেট লাইন সরান। `proxy_set_header` এই তিনটা থাকবে:
 
 ```
 proxy_set_header X-Real-IP $remote_addr;
@@ -68,11 +89,83 @@ proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-`$proxy_add_x_forwarded_for` রাখবেন না। লগইন, 2FA, এবং SMS-এর `limit_req` এবং Cloudflare `set_real_ip_from` ব্লক `SERVER_HARDENING.md`-এ। ডুপ্লিকেট সিকিউরিটি হেডার nginx থেকে সরানো হয়েছে — লাইভ কনফিগে পুরনো `add_header` থাকলে সেগুলোও সরান।
+`$proxy_add_x_forwarded_for` রাখবেন না। তারপর:
 
-## ৯. এখনও আপনার কাজ
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+```
 
-- SQL (ধারা ১) — বলা ছাড়া চালানো হয়নি
-- nginx `limit_req`, Cloudflare `real_ip`, HSTS `includeSubDomains` — `SERVER_HARDENING.md`
-- ওয়েবহুক সিক্রেট সেভ করা
-- `main`-এ মার্জ ও `update.sh` আপনি করবেন
+`nginx -t` ফেল করলে reload করবেন না। `limit_req` ও Cloudflare `real_ip` আলাদা, `SERVER_HARDENING.md`-এ।
+
+### ৬. সব ফোন সাইন-আউট, তারপর আবার সাইন-ইন
+
+নতুন অ্যাপ বিল্ড লাগবে (`AU-Getway/2.36`). পুরনো অ্যাপ ফোন-কি পাঠায় না, তাই হ্যান্ডসেট টোকেন পাবে না।
+
+1. ডেস্ক → Devices → **New phone key**। কি একবার দেখায়। প্রতিটি ফোনের জন্য আলাদা কি।
+2. অ্যাপে সেই কি লিখুন।
+3. তারপর **Sign out every phone**।
+4. প্রতিটি ফোনে কি, ইমেইল, পাসওয়ার্ড দিয়ে আবার সাইন-ইন।
+
+কি ছাড়া সাইন-ইন ডেস্ক সেশন খোলে না এবং Turnstile-ও এড়ায় না।
+
+### ৭. প্রতিটি পেমেন্ট মেথডে ছোট আসল পেমেন্ট
+
+bKash, Nagad, Rocket, Upay — যেগুলো চালু আছে, প্রতিটিতে ছোট একটা আসল পেমেন্ট। SMS (বা bKash পোর্টাল নোটিশ) ডেস্কে আসা, অ্যামাউন্ট মিলে যাওয়া, এবং চেকআউট `paid` হওয়া দেখুন। স্টাফ হাতে `paid` করতে গেলে TrxID সেই মেসেজে থাকতে হবে।
+
+### ৮. ব্রাউজার কনসোলে CSP
+
+ডেস্ক ও একটা পেমেন্ট পেজ খুলে কনসোল দেখুন। `Content-Security-Policy` এরর এলে স্ক্রিপ্ট ব্লক হচ্ছে। স্টাইলের `'unsafe-inline'` এখনও আছে, সেটা এই চেকের ব্যর্থতা নয়। স্ক্রিপ্টেরর হলে থামুন।
+
+### ৯. নিজের মার্চেন্টে ওয়েবহুক সিক্রেট
+
+সেটিংসে ওয়েবহুক সিক্রেট সেভ করুন। খালি থাকলে কল সিগনেচার ছাড়াই যায়। সিক্রেট থাকলে দোকান `x-webhook-timestamp` ও `x-webhook-signature` মিলিয়ে নেবে (`timestamp.body`, HMAC-SHA256, ৩০০ সেকেন্ড)।
+
+ওয়েবহুক ঠিকানা সেট থাকলে success/cancel URL সেই হোস্টের হতে হবে। ঠিকানা না থাকলে ক্রেতা দোকানের সাইটে ফেরে না।
+
+## কিছু ভাঙলে রোলব্যাক
+
+আগের কোডে ফিরুন এবং SQL উল্টান। নতুন কোড চালু রেখে কলাম ড্রপ করবেন না। আগের কোড চালু রেখে নতুন কলাম থাকলে ক্ষতি নেই, তাই আগে কোড ফেরান।
+
+কোড, সার্ভারে (এই ব্রাঞ্চ মার্জের আগের `main`, ব্রাঞ্চের প্যারেন্ট `4d0bd24` যদি সেটাই লাইভে ছিল):
+
+```bash
+cd /var/www/pay.uniqbd.com
+sudo git -c safe.directory=/var/www/pay.uniqbd.com -C /var/www/pay.uniqbd.com checkout 4d0bd24
+sudo bash deploy/ubuntu/redeploy.sh
+```
+
+তারপর ডাটাবেস উল্টান। `sessionEpoch` বা `tokenHash` ড্রপ করলে সেশন-রিভোক অবস্থা চলে যায় এবং সবাইকে আবার সাইন-ইন করতে হয়। ব্যাকআপ থেকে ফেরানোই নিরাপদ যদি মাইগ্রেশন অর্ধেক বসে থাকে। ইনডেক্স ও নতুন টেবিল সরাতে:
+
+```sql
+DROP INDEX IF EXISTS "Checkout_ownerId_providerRef_key";
+DROP INDEX IF EXISTS "Handset_loginSecretHash_key";
+DROP TABLE IF EXISTS "TwoFactorRecovery";
+ALTER TABLE "SecuritySettings" DROP COLUMN IF EXISTS "requireStaffTwoFactor";
+ALTER TABLE "Handset" DROP COLUMN IF EXISTS "loginSecretHash";
+ALTER TABLE "Handset" DROP COLUMN IF EXISTS "tokenHash";
+ALTER TABLE "DeskUser" DROP COLUMN IF EXISTS "sessionEpoch";
+```
+
+পুরো ডাম্প ফেরাতে হলে আগে অ্যাপ বন্ধ করুন, তারপর `pg_restore`। ডাম্পের উপর লিখে ফেলবেন না।
+
+## 2FA হারালে
+
+প্রথমে রিকভারি কোড। অ্যাকাউন্টে 2FA চালু করলে আটটা কোড একবার দেখায়। একটা কোড দিয়ে সাইন-ইন করা যায়। আরেকটা দিয়ে 2FA বন্ধ করে নতুন করে চালু করা যায়। কোড হ্যাশ করে রাখা হয়।
+
+কোডও না থাকলে, সার্ভারে এই অ্যাকাউন্টের 2FA সারি মুছুন। সিক্রেট প্রিন্ট হয় না। ইমেইল নিজের অ্যাডমিন ইমেইল বসান।
+
+```sql
+DELETE FROM "TwoFactorRecovery"
+WHERE "userId" = (SELECT "id" FROM "DeskUser" WHERE "email" = 'admin@example.com');
+
+DELETE FROM "TwoFactor"
+WHERE "userId" = (SELECT "id" FROM "DeskUser" WHERE "email" = 'admin@example.com');
+```
+
+এর পর পাসওয়ার্ডে সাইন-ইন হবে। ডেস্কের বাকি পাতা বন্ধ থাকবে যতক্ষণ অ্যাকাউন্ট পাতা থেকে 2FA আবার চালু না করেন। `TWO_FACTOR_OFF=1` সবার গেট খুলে দেয়। সেটা শেষ বিকল্প, এবং নতুন সেটআপের পর `.env` থেকে সরিয়ে API রিস্টার্ট করুন।
+
+স্টাফের জন্য একই বাধ্যতা: ডেস্ক → Security → **Require two-factor for staff**। ডিফল্ট বন্ধ। মেইন অ্যাডমিনের জন্য সুইচ নেই, তাদের 2FA সবসময় লাগে।
+
+## স্টাফ ও TrxID
+
+স্টাফ শুধু এমন TrxID দিয়ে `paid` করতে পারবে যা এই ডেস্কের পাওয়া SMS বা bKash পোর্টাল নোটিশে আছে, অ্যামাউন্ট পয়সা পর্যন্ত মেলে, অফিসিয়াল সেন্ডার (পোর্টাল হলে পোর্টাল সোর্স), এবং অন্য চেকআউটে খরচ হয়নি। ব্যাংক ট্রান্সফার বা মেসেজ ছাড়া অন্য কিছু মেইন অ্যাডমিনের ওভাররাইড: কারণ ৮–৫০০ অক্ষর এবং নতুন 2FA কোড। ওয়েবহুকে তখন `source: "manual_override"`।

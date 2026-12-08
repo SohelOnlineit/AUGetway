@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { TurnstileField } from "@/components/turnstile-field";
 
-type TurnstileSettings = { siteKey: string; secretSet: boolean; enabled: boolean };
+type TurnstileSettings = { siteKey: string; secretSet: boolean; enabled: boolean; requireStaffTwoFactor: boolean };
 
 /**
  * Admin card for the Cloudflare check. Save the keys, pass the live test, then turn it on.
@@ -69,7 +69,7 @@ export function TurnstilePanel() {
           <strong>Cloudflare Turnstile</strong>
           <p className="muted">
             Protects the desk sign-in and the public payment pages (payment link, bill, and transaction ID check) from bots.
-            The AU-Getway phone app is not asked for it.
+            The phone app skips it only with a key created under Devices. A User-Agent is not enough.
           </p>
         </div>
         <span className={on ? "pill paid" : "pill"}>{saved === null ? "…" : on ? "On" : "Off"}</span>
@@ -118,6 +118,19 @@ export function TurnstilePanel() {
       ) : (
         <p className="muted">{dirty ? "Save the keys to run the test." : "Save both keys to run the test and turn it on."}</p>
       )}
+
+      <label className="field" style={{ marginTop: 16 }}>
+        <span>
+          <input
+            type="checkbox"
+            checked={saved?.requireStaffTwoFactor === true}
+            disabled={busy || saved === null}
+            onChange={(event) => void send({ requireStaffTwoFactor: event.target.checked }, event.target.checked ? "Staff must turn on two-factor before the desk opens." : "Staff two-factor is optional again. The main admin still must use it.")}
+          />
+          {" "}Require two-factor for staff
+        </span>
+        <p className="muted">The main admin always must. This switch does the same for ordinary staff accounts.</p>
+      </label>
     </section>
   );
 }

@@ -69,7 +69,7 @@ export default function DeskGatePage() {
       if (message === "TWO_FACTOR_REQUIRED") {
         // The password was right. This account also needs the code from its authenticator app.
         setNeedCode(true);
-        setError("Enter the 6-digit code from your authenticator app.");
+        setError("Enter the code from your authenticator, or a recovery code.");
       } else {
         setError(message);
       }
@@ -99,8 +99,8 @@ export default function DeskGatePage() {
         </label>
         {needCode ? (
           <label className="field">
-            <span>Authenticator code</span>
-            <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength={7} placeholder="123456" autoFocus required />
+            <span>Authenticator code or recovery code</span>
+            <input name="code" autoComplete="one-time-code" maxLength={24} placeholder="123456" autoFocus required />
           </label>
         ) : null}
         <TurnstileField resetKey={captchaReset} onToken={setCaptchaToken} onRequired={setCaptchaRequired} />

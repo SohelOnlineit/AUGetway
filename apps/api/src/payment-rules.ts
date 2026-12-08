@@ -8,6 +8,21 @@ export function checkoutStillOpen(status: string, expiresAt: Date, now: Date): b
   return (status === "waiting" || status === "pending") && expiresAt.getTime() > now.getTime();
 }
 
+/**
+ * A typed transaction id is a real payment only when the notice is an official SMS or the bKash portal,
+ * the id matches, and the amount is the same poisha as the checkout.
+ */
+export function noticeConfirmsPayment(
+  notice: { officialSender: boolean; portal: boolean; amountPoisha: number | null; trx: string },
+  ref: string,
+  pricePoisha: number | null,
+): boolean {
+  if (!notice.officialSender && !notice.portal) return false;
+  const id = ref.trim().toUpperCase();
+  if (!id || notice.trx.trim().toUpperCase() !== id) return false;
+  return paidEqualsPrice(notice.amountPoisha, pricePoisha);
+}
+
 /** One transaction id is spent after the first checkout that used it. */
 export function trxAlreadyUsed(used: Iterable<string>, ref: string): boolean {
   const id = ref.trim().toUpperCase();

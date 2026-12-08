@@ -65,3 +65,11 @@ test("the main admin cannot use the desk until two-factor is on", () => {
   assert.equal(mainAdminMayUseDesk({ ...locked, device: "handset", path: "/api/handset/notice" }), true);
   assert.equal(mainAdminMayUseDesk({ ...locked, emergencyOff: true }), true);
 });
+
+test("staff must turn two-factor on only when the desk setting says so", () => {
+  const staff = { device: "desk" as const, mainAdmin: false, staffToo: true, twoFactorOn: false, emergencyOff: false, path: "/api/desk/checkouts" };
+  assert.equal(mainAdminMayUseDesk(staff), false);
+  assert.equal(mainAdminMayUseDesk({ ...staff, path: "/api/auth/2fa/setup" }), true);
+  assert.equal(mainAdminMayUseDesk({ ...staff, twoFactorOn: true }), true);
+  assert.equal(mainAdminMayUseDesk({ ...staff, staffToo: false }), true);
+});

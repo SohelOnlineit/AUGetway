@@ -42,7 +42,7 @@ import {
 } from "./dto";
 import { PayService } from "./pay.service";
 import { PaymentSecurityService } from "./payment-security.service";
-import { wantsHandset } from "./desk-device";
+import { phoneKeyPresented } from "./desk-device";
 import { isMainAdmin, requireHandset, requireMainAdmin } from "./main-admin";
 import { clientAddress, RateLimit } from "./rate-limit";
 import { TurnstileService } from "./turnstile.service";
@@ -62,19 +62,25 @@ export class PayController {
 
   @Get("health")
   health() {
-    return { ok: true, service: "uniqpay" };
+    return { ok: true };
   }
 
   @Post("auth/login")
   @RateLimit("login", 30, 900)
   async login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    // The phone app cannot show the Cloudflare widget. A browser always sends Sec-Fetch-Site and cannot
-    // change its User-Agent, so a website request cannot skip the check or take the phone sign-in.
-    // The app names itself AU-Getway, including builds that also send Sec-Fetch-Site or omit client:"handset".
-    const handset = wantsHandset(request.header("sec-fetch-site"), body.client, request.header("user-agent"));
-    if (!handset) await this.turnstile.assert(body.turnstileToken);
-    const result = await this.pay.login(body.email, body.password, handset ? "handset" : "desk", clientAddress(request), body.code);
-    if (handset) return result;
+    // The Android app cannot show Turnstile. It skips the widget only with a key created on the desk.
+    // A User-Agent, including AU-Getway/, is not that key. A key that is not on a handset gets no session.
+    const phone = phoneKeyPresented(body.deviceKey);
+    if (!phone) await this.turnstile.assert(body.turnstileToken);
+    const result = await this.pay.login(
+      body.email,
+      body.password,
+      phone ? "handset" : "desk",
+      clientAddress(request),
+      body.code,
+      phone ? body.deviceKey : undefined,
+    );
+    if (phone) return result;
     setDeskCookie(response, request, result.accessToken);
     return { user: result.user };
   }
@@ -344,6 +350,13 @@ export class PayController {
     return this.pay.saveHandset(request.desk.sub, id, body);
   }
 
+  @Post("desk/handsets/pair")
+  @UseGuards(DeskGuard)
+  pairHandset(@Req() request: DeskRequest) {
+    requireMainAdmin(request, "payment phones");
+    return this.pay.pairHandset(request.desk.sub);
+  }
+
   @Post("desk/handsets/revoke-all")
   @UseGuards(DeskGuard)
   revokeAllHandsets(@Req() request: DeskRequest) {
@@ -501,7 +514,7 @@ export class PayController {
   @UseGuards(DeskGuard)
   pulse(@Req() request: DeskRequest, @Body() body: PulseDto) {
     requireHandset(request);
-    return this.pay.pulse(request.desk.sub, body);
+    return this.pay.pulse(request.desk.sub, body, request.desk.hid);
   }
 
   @Get("desk/portal/bkash")

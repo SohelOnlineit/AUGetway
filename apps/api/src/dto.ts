@@ -38,11 +38,20 @@ export class LoginDto {
   @MaxLength(2048)
   turnstileToken?: string;
 
-  /** The 6-digit code from the authenticator app. Needed only for an account that turned two-factor on. */
+  /** The 6-digit authenticator code, or a one-time recovery code. */
   @IsOptional()
   @IsString()
-  @MaxLength(12)
+  @MaxLength(32)
   code?: string;
+
+  /**
+   * Desk-issued phone key. Present only on the Android app.
+   * A matching key is what skips Turnstile. A User-Agent does not.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  deviceKey?: string;
 }
 
 export class TwoFactorSetupDto {
@@ -64,8 +73,9 @@ export class TwoFactorDisableDto {
   @MaxLength(200)
   currentPassword!: string;
 
+  /** Authenticator code, or one unused recovery code if the phone is lost. */
   @IsString()
-  @MaxLength(12)
+  @MaxLength(32)
   code!: string;
 }
 
@@ -85,6 +95,11 @@ export class UpdateTurnstileDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  /** When true, staff must turn on two-factor before the desk opens. */
+  @IsOptional()
+  @IsBoolean()
+  requireStaffTwoFactor?: boolean;
 
   /** A passed test, needed to turn the check on. */
   @IsOptional()
