@@ -4,8 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { portalShouldReload, portalMayWake, LOGIN_AFTER_REFRESH_MS } = require("./watch.js");
 
-test("Log In is clicked 3 seconds after the refresh, on the page and in the worker", () => {
-  assert.equal(LOGIN_AFTER_REFRESH_MS, 3000);
+test("Log In is clicked 5 seconds after the refresh, on the page and in the worker", () => {
+  assert.equal(LOGIN_AFTER_REFRESH_MS, 5000);
   const page = fs.readFileSync(path.join(__dirname, "content.js"), "utf8");
   const match = /const LOGIN_AFTER_REFRESH_MS = (\d+);/.exec(page);
   assert.ok(match, "content.js keeps its own copy of the wait");

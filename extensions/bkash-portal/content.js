@@ -98,7 +98,7 @@ async function readPage() {
 }
 
 const LOGIN_WAIT_KEY = "augetway-bkash-login-at";
-const LOGIN_AFTER_REFRESH_MS = 3000;
+const LOGIN_AFTER_REFRESH_MS = 5000;
 let loginTimer = 0;
 
 function clickLogin() {
@@ -113,7 +113,7 @@ function scheduleLogin(waitMs) {
   }, waitMs);
 }
 
-/** A payment request refreshed this tab. Click Log In once 3 seconds have passed since that refresh. */
+/** A payment request refreshed this tab. Click Log In once 5 seconds have passed since that refresh. */
 function loginAfterRefresh() {
   portalSend({ type: "take-armed-login" }, (response) => {
     if (response?.armed !== true) return;

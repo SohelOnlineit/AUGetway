@@ -66,6 +66,9 @@ async function publicState() {
   };
 }
 
+/** A desk call that hangs must not keep the watch loop busy forever. */
+const DESK_TIMEOUT_MS = 20000;
+
 async function postRows(rows) {
   const stored = await chrome.storage.local.get({ enabled: false, origin: "https://pay.uniqbd.com", keyId: "", secret: "" });
   if (!stored.enabled) return { ok: false, message: "Sync is off" };
@@ -86,6 +89,7 @@ async function postRows(rows) {
       "x-portal-sign": signature,
     },
     body: JSON.stringify({ payments }),
+    signal: AbortSignal.timeout(DESK_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -121,6 +125,7 @@ async function fetchWants() {
       "x-portal-nonce": nonce,
       "x-portal-sign": signature,
     },
+    signal: AbortSignal.timeout(DESK_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -199,7 +204,7 @@ async function look() {
     await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
     return;
   }
-  // Refresh now. The reloaded page waits 3 seconds, then asks for the Log In click.
+  // Refresh now. The reloaded page waits 5 seconds, then asks for the Log In click.
   // The wait stays on the page: a service worker can be put to sleep during a timer.
   await chrome.storage.local.set({ watch: decision.state, armedLogin: Date.now() });
   if (decision.action === "refresh-login") await reloadTab(tab.id);
@@ -352,6 +357,47 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Every debugger call gets a time limit, so a stuck bKash tab cannot freeze the extension. */
+function bounded(promise, ms, what) {
+  let timer = 0;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The bKash tab did not answer (${what})`)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+function tool(target, method, params) {
+  return bounded(chrome.debugger.sendCommand(target, method, params), 8000, method);
+}
+
+async function attachDebugger(target) {
+  try {
+    await bounded(chrome.debugger.attach(target, "1.3"), 5000, "attach");
+  } catch {
+    try { await bounded(chrome.debugger.detach(target), 3000, "detach"); } catch { /* already closed */ }
+    await bounded(chrome.debugger.attach(target, "1.3"), 5000, "attach");
+  }
+}
+
+async function detachDebugger(target) {
+  try { await bounded(chrome.debugger.detach(target), 3000, "detach"); } catch { /* already closed */ }
+}
+
+async function tabOnLogin(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return /\/login/i.test(tab?.url || "");
+  } catch {
+    return false;
+  }
+}
+
+/** After Log In is pressed, the next refresh waits a full gap, so it cannot cut off a login that is going through. */
+async function holdRefreshAfterClick() {
+  const stored = await chrome.storage.local.get({ watch: null });
+  if (stored.watch && stored.watch.key) await chrome.storage.local.set({ watch: { ...stored.watch, at: Date.now() } });
+}
+
 const LOGIN_PAGE = `(() => {
   function center(el) {
     const box = el.getBoundingClientRect();
@@ -380,15 +426,15 @@ const LOGIN_PAGE = `(() => {
 })()`;
 
 async function readLogin(target) {
-  const result = await chrome.debugger.sendCommand(target, "Runtime.evaluate", { expression: LOGIN_PAGE, returnByValue: true });
+  const result = await tool(target, "Runtime.evaluate", { expression: LOGIN_PAGE, returnByValue: true });
   return result?.result?.value || { email: null, password: null, login: null };
 }
 
 async function clickAt(target, x, y) {
   const point = { x, y, button: "left", clickCount: 1, pointerType: "mouse" };
-  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
-  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed", buttons: 1 });
-  await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased", buttons: 0 });
+  await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
+  await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed", buttons: 1 });
+  await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased", buttons: 0 });
 }
 
 let signingIn = false;
@@ -419,7 +465,7 @@ const FIND_LOGOUT = `(() => {
 })()`;
 
 async function readLogout(target) {
-  const result = await chrome.debugger.sendCommand(target, "Runtime.evaluate", { expression: FIND_LOGOUT, returnByValue: true });
+  const result = await tool(target, "Runtime.evaluate", { expression: FIND_LOGOUT, returnByValue: true });
   return result?.result?.value || { step: "missing" };
 }
 
@@ -428,12 +474,8 @@ async function signOutBkash(tabId) {
   loggingOut = true;
   const target = { tabId };
   try {
-    await chrome.debugger.attach(target, "1.3");
-  } catch {
-    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
-    await chrome.debugger.attach(target, "1.3");
-  }
-  try {
+    // Attaching is inside the try, so a failed attach still clears loggingOut.
+    await attachDebugger(target);
     let page = await readLogout(target);
     if (page.step === "missing") throw new Error("Logout was not on the bKash page");
     if (page.step === "menu") {
@@ -449,38 +491,56 @@ async function signOutBkash(tabId) {
     return true;
   } finally {
     loggingOut = false;
-    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+    await detachDebugger(target);
   }
 }
 
+/** The first look is 5 seconds after the refresh. A slow page or Cloudflare check gets this much more time. */
+const LOGIN_BUTTON_WAIT_MS = 12000;
+const LOGIN_PINK_WAIT_MS = 10000;
+
 async function signIntoBkash(tabId) {
   const resting = await chrome.storage.local.get({ rest: false });
-  if (resting.rest || signingIn) return resting.rest ? false : true;
+  if (resting.rest) return false;
+  if (signingIn || loggingOut) return true;
+  // Already signed in (the refresh kept the session): there is no Log In to press.
+  if (!(await tabOnLogin(tabId))) return true;
   signingIn = true;
   const target = { tabId };
   try {
-    await chrome.debugger.attach(target, "1.3");
-  } catch {
-    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
-    await chrome.debugger.attach(target, "1.3");
-  }
-  try {
+    // Attaching is inside the try, so a failed attach still clears signingIn.
+    await attachDebugger(target);
     let page = await readLogin(target);
+    const buttonBy = Date.now() + LOGIN_BUTTON_WAIT_MS;
+    while (!page.login && Date.now() < buttonBy) {
+      if (!(await tabOnLogin(tabId))) return true;
+      await delay(500);
+      page = await readLogin(target);
+    }
     if (!page.login) throw new Error("Log In button was not on the bKash page");
     if (!page.login.active && page.blank) {
+      // A click on the page lets Chrome hand over the saved email and password, so Log In turns pink.
       await clickAt(target, page.blank.x, page.blank.y);
-      for (let attempt = 0; attempt < 10 && !page.login?.active; attempt += 1) {
+      let nudgedAt = Date.now();
+      const pinkBy = Date.now() + LOGIN_PINK_WAIT_MS;
+      while (!page.login?.active && Date.now() < pinkBy) {
         await delay(300);
         page = await readLogin(target);
+        if (!page.login) break;
+        if (!page.login.active && page.blank && Date.now() - nudgedAt > 3000) {
+          await clickAt(target, page.blank.x, page.blank.y);
+          nudgedAt = Date.now();
+        }
       }
     }
     if (!page.login?.active) throw new Error("Log In did not turn pink");
     await delay(400);
     await clickAt(target, page.login.x, page.login.y);
+    await holdRefreshAfterClick();
     return true;
   } finally {
     signingIn = false;
-    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+    await detachDebugger(target);
   }
 }
 
@@ -522,14 +582,14 @@ async function signOutOfPortal(tabId, rows) {
 
 async function trustedClick(tabId, x, y) {
   const target = { tabId };
-  await chrome.debugger.attach(target, "1.3");
+  await bounded(chrome.debugger.attach(target, "1.3"), 5000, "attach");
   try {
     const point = { x, y, button: "left", clickCount: 1 };
-    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
-    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
-    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
+    await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mouseMoved" });
+    await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mousePressed" });
+    await tool(target, "Input.dispatchMouseEvent", { ...point, type: "mouseReleased" });
   } finally {
-    try { await chrome.debugger.detach(target); } catch { /* already closed */ }
+    await detachDebugger(target);
   }
 }
 
@@ -576,8 +636,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.15") {
-    await chrome.storage.local.set({ build: "1.2.15" });
+  if (stored.build !== "1.2.16") {
+    await chrome.storage.local.set({ build: "1.2.16" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

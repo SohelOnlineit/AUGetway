@@ -19,7 +19,7 @@ function portalMayWake(resting, restKey, wants) {
 }
 
 /** Wait this long after the refresh before the Log In button is clicked. */
-var LOGIN_AFTER_REFRESH_MS = 3000;
+var LOGIN_AFTER_REFRESH_MS = 5000;
 /** One refresh-and-login is still running during this gap, so the same request does not start another. */
 var REFRESH_LOGIN_GAP_MS = 15000;
 
