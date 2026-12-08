@@ -10,11 +10,11 @@ test("an empty list never reloads the portal", () => {
 
 test("a newly submitted id reloads once, then waits", () => {
   const first = portalShouldReload(null, [{ trxId: "abc12345", at: "t1" }], 1_000);
-  assert.equal(first.action, "reload");
+  assert.equal(first.action, "refresh-login");
   const again = portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 2_000);
   assert.equal(again.action, "wait");
   const later = portalShouldReload(again.state, [{ trxId: "abc12345", at: "t1" }], 40_000);
-  assert.equal(later.action, "reload");
+  assert.equal(later.action, "refresh-login");
   assert.equal(later.state.attempts, 2);
 });
 
@@ -22,7 +22,7 @@ test("the same id stops after three looks, and a new submit starts again", () =>
   let state = { key: "ABC12345@t1", attempts: 3, at: 1_000 };
   assert.equal(portalShouldReload(state, [{ trxId: "ABC12345", at: "t1" }], 90_000).action, "idle");
   const fresh = portalShouldReload(state, [{ trxId: "ABC12345", at: "t2" }], 90_000);
-  assert.equal(fresh.action, "reload");
+  assert.equal(fresh.action, "refresh-login");
   assert.equal(fresh.state.attempts, 1);
 });
 
@@ -34,11 +34,11 @@ test("a paid portal stays logged out until a new payment request arrives", () =>
   assert.equal(portalMayWake(false, "ABC12345", []), "run");
 });
 
-test("the login page is clicked again without a reload", () => {
+test("a payment request refreshes first, including when the tab is already on login", () => {
   const first = portalShouldReload(null, [{ trxId: "abc12345", at: "t1" }], 1_000, "login");
-  assert.equal(first.action, "login");
-  assert.equal(portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 2_000, "login").action, "wait");
-  const later = portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 10_000, "login");
-  assert.equal(later.action, "login");
+  assert.equal(first.action, "refresh-login");
+  assert.equal(portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 6_000, "login").action, "wait");
+  const later = portalShouldReload(first.state, [{ trxId: "abc12345", at: "t1" }], 20_000, "login");
+  assert.equal(later.action, "refresh-login");
   assert.equal(later.state.attempts, 2);
 });

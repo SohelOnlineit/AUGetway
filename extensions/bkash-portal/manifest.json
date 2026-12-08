@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AU-Getway bKash Portal",
-  "version": "1.2.12",
+  "version": "1.2.13",
   "description": "Reads payments from your own bKash merchant portal tab and sends the transaction IDs to your AU-Getway desk.",
   "permissions": ["storage", "alarms", "tabs", "debugger", "scripting"],
   "host_permissions": [

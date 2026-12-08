@@ -190,7 +190,7 @@ async function look() {
   }
   const latest = await chrome.storage.local.get({ rest: false, restKey: "" });
   if (latest.rest && portalMayWake(true, latest.restKey, wants) !== "wake") return;
-  const decision = portalShouldReload(fresh.watch, wants, Date.now(), mode);
+  const decision = portalShouldReload(fresh.watch, wants, Date.now());
   if (decision.action === "idle" || decision.action === "wait") {
     await chrome.storage.local.set({ watch: decision.state });
     return;
@@ -199,9 +199,14 @@ async function look() {
     await rememberError(new Error("Open the bKash merchant portal and leave that tab open."));
     return;
   }
-  if (decision.action === "login") await loginFromPortal(tab.id);
-  else await reloadTab(tab.id);
+  // Same sequence for every request: refresh, wait 5 seconds, then click Log In.
   await chrome.storage.local.set({ watch: decision.state });
+  if (decision.action === "refresh-login") {
+    const reloaded = await reloadTab(tab.id);
+    if (!reloaded) return;
+    await delay(LOGIN_AFTER_REFRESH_MS);
+    await signIntoBkash(tab.id);
+  }
   } finally {
     looking = false;
   }
@@ -567,8 +572,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.12") {
-    await chrome.storage.local.set({ build: "1.2.12" });
+  if (stored.build !== "1.2.13") {
+    await chrome.storage.local.set({ build: "1.2.13" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();
