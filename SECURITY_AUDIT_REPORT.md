@@ -86,6 +86,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 | AG-06 | Medium | অথ | মেইন অ্যাডমিনে 2FA বাধ্য নয় | Fixed |
 | AG-07 | Medium | API | রেট লিমিট মেমোরিতে; লুপব্যাকে বন্ধ | Fixed |
 | AG-08 | Low | ইনফো | `/api/health` সার্ভিস নাম (পাবলিক নয়) | Fixed |
+| AG-17 | Medium | অথ | `.env` সুইচ Turnstile বা 2FA বন্ধ করে | Manual |
 | AG-09 | Medium | ইনফ্রা | অরিজিন Cloudflare-এর পেছনে বাধ্য নয় (E4) | Manual |
 | AG-10 | Low | ডিপেন্ডেন্সি | `pnpm audit`: `cross-spawn`, `picomatch` (বেশিরভাগ CLI) | Fixed |
 | AG-11 | High | SMS | অফিসিয়াল নয় এমন সেন্ডার দিয়ে পেমেন্ট ম্যাচ | Fixed |
@@ -166,6 +167,15 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 `pay.controller.ts` 62–64: `{ ok: true, service: "uniqpay" }`। পাথ `customerApiPath`-এ নেই, তাই পাবলিক ইন্টারনেট থেকে নেটওয়ার্ক গেট 403 দেওয়ার কথা। AmarPin-এর মতো খোলা `/api/health` ডিপেন্ডেন্সি ডাম্প এখানে দেখা যায়নি।
 
 ফিক্স: উত্তর শুধু `{ ok: true }`। পরিশ্রম: ছোট।
+
+### AG-17 — Medium — ইমার্জেন্সি সুইচ
+
+`.env`-এ দুটো সুইচ। ডিফল্টে বন্ধ: `.env.example`-এ লাইন দুটো কমেন্ট, `prepare-env.sh` সেগুলো লেখে না। চালু মানে API রিস্টার্টের পর:
+
+- `TURNSTILE_OFF=1` — ডেস্কে Turnstile অন থাকলেও উইজেট চলে না (`turnstile.service.ts`)। IP অ্যালাউলিস্ট বা SMS যাচাই বন্ধ হয় না।
+- `TWO_FACTOR_OFF=1` — কারও লগইনে অথেন্টিকেটর বা রিকভারি কোড চাওয়া হয় না, এবং মেইন অ্যাডমিনের ডেস্ক-লকও খোলে (`two-factor.service.ts`, `desk.guard.ts`)। এই অবস্থায় ম্যানুয়াল ওভাররাইড বরং বন্ধ, কারণ কোড "ঠিক আছে" ধরা হয় না।
+
+লাইভ সার্ভারের `.env` এই অডিটে খোলা হয়নি। যাচাই `MANUAL_ACTIONS.md`।
 
 ### AG-09 — Medium — CDN/WAF (E4) — ম্যানুয়াল
 
@@ -265,6 +275,7 @@ BullMQ ওয়ার্কার নেই। Socket.IO গেটওয়ে 
 - **AG-06 Fixed.** মেইন অ্যাডমিনের 2FA বন্ধ থাকলে ডেস্ক বন্ধ, শুধু অ্যাকাউন্ট পড়া, লগআউট, এবং 2FA চালু করার পথ খোলা। চালু করলে আটটা একবার-ব্যবহারযোগ্য রিকভারি কোড দেখায়, ডাটাবেসে শুধু হ্যাশ। স্টাফের জন্য একই বাধ্যতা `SecuritySettings.requireStaffTwoFactor` (ডিফল্ট বন্ধ)। ফোন হারালে আগে রিকভারি কোড, না থাকলে `MANUAL_ACTIONS.md`-এর SQL। `TWO_FACTOR_OFF=1` ইমার্জেন্সি সুইচ আগের মতো।
 - **AG-07 Fixed** ক্লায়েন্ট IP-র জন্য। প্রসেস একটা (`uniqpay-api.service`, PM2 নয়), তাই মেমোরি লিমিট গুণ হচ্ছে না। nginx `limit_req` লেখা আছে `SERVER_HARDENING.md`-এ — সার্ভারে বসানো **Manual**।
 - **AG-08 Fixed.** `/api/health` এখন শুধু `{ ok: true }`।
+- **AG-17 Manual.** `TURNSTILE_OFF=1` Turnstile বন্ধ করে। `TWO_FACTOR_OFF=1` সবার 2FA বন্ধ করে। রিপো এগুলো চালু করে না। লাইভ `.env` এখান থেকে দেখা হয়নি। সার্ভারে `audit-server.sh`।
 - **AG-09 Manual.** Cloudflare, `real_ip`, ফায়ারওয়াল — `SERVER_HARDENING.md`।
 - **AG-10 Fixed.** `cross-spawn` 7.1.2, `picomatch` 4.0.7। পুরনো `picomatch` 2.3.2 অন্য টুলের জন্য লকে আছে।
 - **AG-11–AG-13, AG-15, AG-16 Fixed.**

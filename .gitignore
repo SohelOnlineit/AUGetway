@@ -15,5 +15,8 @@ apps/mobile/android
 apps/mobile/signing
 apps/mobile/modules/**/build
 *.apk
+*.dump
 
+# Database dumps. The leading slash is only the repo root; backups/ also covers a folder of that name anywhere.
 /backups/
+backups/
