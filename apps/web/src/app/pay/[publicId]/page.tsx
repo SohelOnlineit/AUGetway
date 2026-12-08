@@ -419,7 +419,7 @@ export default function PayPage() {
 
             <div className="ck-amount">
               <div className="ck-amount-one">
-                <span>{text(lang, "Payable amount", "পরিশোধযোগ্য পরিমাণ")}</span>
+                <span>{text(lang, "Payable amount.", "পরিশোধযোগ্য পরিমাণ।")}</span>
                 <strong>{symbol ? priced(amount) : <>{amount} <span>{currency}</span></>}</strong>
               </div>
               {card?.site?.checkoutNote ? <p className="ck-site-note">{card.site.checkoutNote}</p> : null}
