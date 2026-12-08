@@ -342,13 +342,17 @@ export default function PayPage() {
     return (
       <>
         <style>{`
-          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;padding:10px 12px 12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--brand) 70%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--brand) 24%,transparent),color-mix(in srgb,var(--brand) 9%,transparent));box-shadow:0 0 28px -12px color-mix(in srgb,var(--brand) 90%,transparent);color:var(--brand);font-size:12px}
-          .ck-order-label{grid-area:label;color:var(--brand);font-size:12px;font-weight:700;letter-spacing:.04em}
-          .ck-order.ck-trx-row>strong{grid-area:num;color:var(--fg);font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
+          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;padding:10px 12px 12px;border-radius:14px;border:1px solid #e2c56a;background:linear-gradient(180deg,rgba(226,197,106,.24),rgba(226,197,106,.08));box-shadow:0 0 28px -12px rgba(226,197,106,.9);color:#e8c56a;font-size:12px}
+          .ck-order-label{grid-area:label;color:#e8c56a;font-size:12px;font-weight:700;letter-spacing:.04em}
+          .ck-order.ck-trx-row>strong{grid-area:num;color:#f6d36b;font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
+          .ck-order .ck-icon-btn{color:#e8c56a}
           .ck-order-tools{grid-area:tools;display:flex;align-items:center;gap:4px}
-          .ck-mhead .ck-order.ck-trx-row{grid-area:trx;padding:8px 10px;border-color:#e2c56a;background:rgba(248,250,252,.08);box-shadow:none}
-          .ck-mhead .ck-order-label{color:#f3d78a}
-          .ck-mhead .ck-order.ck-trx-row>strong{color:#fff;font-size:22px}
+          .ck-mhead .ck-order.ck-trx-row{grid-area:trx;padding:8px 10px;border-color:#e2c56a;background:rgba(226,197,106,.12);box-shadow:none}
+          .ck-mhead .ck-order-label,.ck-mhead .ck-order .ck-icon-btn{color:#f3d78a}
+          .ck-mhead .ck-order.ck-trx-row>strong{color:#ffe08a;font-size:22px}
+          html[data-theme="light"] .ck-order.ck-trx-row{border-color:#b8860b;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:none;color:#8a6508}
+          html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
+          html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
         `}</style>
         <div className="ck-trx-row ck-order">
           <span className="ck-order-label">{text(lang, "Order number", "অর্ডার নাম্বার")}:</span>
