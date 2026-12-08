@@ -324,15 +324,41 @@ export default function PayPage() {
     const orderNumber = (card?.shopOrder || "").replace(/^#/, "").trim();
     const shown = orderNumber ? `#${orderNumber}` : (reference ? shortId(reference) : "…");
     const copyText = orderNumber || reference;
+    const copyButton = (
+      <button type="button" className="ck-icon-btn" aria-label={orderNumber ? "Copy order number" : "Copy transaction id"} onClick={() => copyText && flashCopy("trx", copyText)}>
+        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+      </button>
+    );
+    if (!orderNumber) {
+      return (
+        <div className="ck-trx-row">
+          <span>Trx ID:</span>
+          <strong>{shown}</strong>
+          {copyButton}
+          {copied === "trx" ? <em>{text(lang, "Copied", "কপি")}</em> : null}
+        </div>
+      );
+    }
     return (
-      <div className="ck-trx-row">
-        <span>{orderNumber ? text(lang, "Order number", "অর্ডার নাম্বার") : "Trx ID"}:</span>
-        <strong>{shown}</strong>
-        <button type="button" className="ck-icon-btn" aria-label={orderNumber ? "Copy order number" : "Copy transaction id"} onClick={() => copyText && flashCopy("trx", copyText)}>
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-        </button>
-        {copied === "trx" ? <em>{text(lang, "Copied", "কপি")}</em> : null}
-      </div>
+      <>
+        <style>{`
+          .ck-order.ck-trx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"label tools" "num tools";align-items:center;column-gap:8px;row-gap:1px;width:100%;padding:10px 12px 12px;border-radius:14px;border:1px solid color-mix(in srgb,var(--brand) 70%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--brand) 24%,transparent),color-mix(in srgb,var(--brand) 9%,transparent));box-shadow:0 0 28px -12px color-mix(in srgb,var(--brand) 90%,transparent);color:var(--brand);font-size:12px}
+          .ck-order-label{grid-area:label;color:var(--brand);font-size:12px;font-weight:700;letter-spacing:.04em}
+          .ck-order.ck-trx-row>strong{grid-area:num;color:var(--fg);font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
+          .ck-order-tools{grid-area:tools;display:flex;align-items:center;gap:4px}
+          .ck-mhead .ck-order.ck-trx-row{grid-area:trx;padding:8px 10px;border-color:#e2c56a;background:rgba(248,250,252,.08);box-shadow:none}
+          .ck-mhead .ck-order-label{color:#f3d78a}
+          .ck-mhead .ck-order.ck-trx-row>strong{color:#fff;font-size:22px}
+        `}</style>
+        <div className="ck-trx-row ck-order">
+          <span className="ck-order-label">{text(lang, "Order number", "অর্ডার নাম্বার")}:</span>
+          <strong>{shown}</strong>
+          <span className="ck-order-tools">
+            {copyButton}
+            {copied === "trx" ? <em>{text(lang, "Copied", "কপি")}</em> : null}
+          </span>
+        </div>
+      </>
     );
   }
   function langButton(line = false) {
