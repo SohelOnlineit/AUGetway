@@ -238,7 +238,7 @@ export default function DomainsPage() {
         {ready && rows.length === 0 && !error ? (
           <div className="wd-empty">
             <strong>No website address yet</strong>
-            <p className="muted">Add pay.uniqbd.com and pay.amarpin.com, or set SITE_DOMAINS in the server .env and restart the API.</p>
+            <p className="muted">Add the address this desk is hosted on, or set SITE_DOMAINS in the server .env and restart the API.</p>
           </div>
         ) : null}
         {ready && rows.length > 0 && shown.length === 0 ? (
@@ -272,7 +272,7 @@ export default function DomainsPage() {
                   {draft.brandLogo ? <img src={draft.brandLogo} alt="" className="wd-logo" /> : <span className="wd-mark">{(draft.brandName || draft.host || "?").slice(0, 1).toUpperCase()}</span>}
                   <div>
                     <strong>{draft.brandName || "Desk-wide name"}</strong>
-                    <p>{draft.host || "pay.amarpin.com"}</p>
+                    <p>{draft.host || "your-domain.com"}</p>
                   </div>
                 </div>
                 <p className="muted">This is what a visitor sees on this address.</p>
@@ -280,7 +280,7 @@ export default function DomainsPage() {
               <div className="wd-fields">
                 <label className="field">
                   <span>Website address</span>
-                  <input value={draft.host} onChange={(event) => patch({ host: event.target.value })} placeholder="pay.amarpin.com" required maxLength={253} autoCapitalize="none" autoComplete="off" />
+                  <input value={draft.host} onChange={(event) => patch({ host: event.target.value })} placeholder="your-domain.com" required maxLength={253} autoCapitalize="none" autoComplete="off" />
                 </label>
                 <label className="field">
                   <span>Name shown to visitors</span>

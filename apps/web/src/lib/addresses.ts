@@ -43,8 +43,8 @@ export function publicPathUrl(path: string, host?: string) {
 type ShareHost = { host: string; brandName: string };
 
 /**
- * Website addresses this desk answers on. Desk users pick one when copying a customer link so
- * AmarPin customers get pay.amarpin.com and UniqBD customers get pay.uniqbd.com.
+ * Website addresses this desk answers on. A copied payment link uses the address the desk
+ * was opened on, so a site hosted at a new domain does not keep an older address.
  */
 export function useShareHosts() {
   const [hosts, setHosts] = useState<ShareHost[]>([]);
@@ -52,14 +52,16 @@ export function useShareHosts() {
 
   useEffect(() => {
     const current = window.location.hostname.replace(/^api\./i, "");
+    const here = { host: current, brandName: current };
     api<ShareHost[]>("/desk/domains/hosts")
       .then((rows) => {
-        const list = rows.length ? rows : [{ host: current, brandName: current }];
-        setHosts(list);
-        setShareHost(list.some((row) => row.host === current) ? current : list[0].host);
+        const known = rows.find((row) => row.host === current);
+        const rest = rows.filter((row) => row.host !== current);
+        setHosts(known ? [known, ...rest] : [here, ...rest]);
+        setShareHost(current);
       })
       .catch(() => {
-        setHosts([{ host: current, brandName: current }]);
+        setHosts([here]);
         setShareHost(current);
       });
   }, []);

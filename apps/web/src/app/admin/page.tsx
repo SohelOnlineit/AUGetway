@@ -107,16 +107,27 @@ export default function OverviewPage() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    Promise.all([
-      api<Summary>("/desk/summary"),
-      api<Record<string, Bucket>>("/desk/reports"),
-    ])
-      .then(([nextSummary, nextReport]) => {
+    let stop = false;
+    async function load() {
+      try {
+        const [nextSummary, nextReport] = await Promise.all([
+          api<Summary>("/desk/summary"),
+          api<Record<string, Bucket>>("/desk/reports"),
+        ]);
+        if (stop) return;
         setSummary(nextSummary);
         setReport(nextReport);
         setReady(true);
-      })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Could not load the dashboard"));
+      } catch (cause) {
+        if (!stop) setError(cause instanceof Error ? cause.message : "Could not load the dashboard");
+      }
+    }
+    load();
+    const timer = setInterval(load, 20000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
   }, []);
 
   const today = Number(report?.today?.amount ?? 0);
@@ -157,15 +168,6 @@ export default function OverviewPage() {
           <Link className="mgw-new" href="/admin/reports">Financial reports</Link>
         </div>
       </header>
-      <style>{`
-        .dash-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
-        .ext-pill{display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:0 14px;border-radius:999px;text-decoration:none;font-weight:750;white-space:nowrap;border:1px solid #7f1d1d;background:#3f1218;color:#fecaca}
-        .ext-pill.on{border-color:#115e59;background:#042f2e;color:#99f6e4}
-        .ext-dot{width:8px;height:8px;border-radius:99px;background:#fb7185;flex:none}
-        .ext-pill.on .ext-dot{background:#2dd4bf}
-        html[data-theme="light"] .ext-pill{background:#fff1f2;color:#9f1239;border-color:#fecdd3}
-        html[data-theme="light"] .ext-pill.on{background:#f0fdfa;color:#0f766e;border-color:#99f6e4}
-      `}</style>
       {error ? <p className="error">{error}</p> : null}
 
       <section className="dash-hero">

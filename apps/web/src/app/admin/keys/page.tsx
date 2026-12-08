@@ -28,7 +28,9 @@ const columns: { key: Col; label: string }[] = [
 ];
 
 function typeLabel(keyType: string) {
-  return keyType === "sms" ? "SMS Gateway" : "Payment Gateway";
+  if (keyType === "sms") return "SMS Gateway";
+  if (keyType === "portal") return "bKash portal";
+  return "Payment Gateway";
 }
 
 function readSeen() {
@@ -154,7 +156,8 @@ export default function KeysPage() {
   }
 
   const activeCount = rows.filter((row) => row.active).length;
-  const paymentCount = rows.filter((row) => row.keyType !== "sms").length;
+  const paymentCount = rows.filter((row) => row.keyType !== "sms" && row.keyType !== "portal").length;
+  const smsCount = rows.filter((row) => row.keyType === "sms").length;
 
   return (
     <div className="ogw-page">
@@ -171,7 +174,7 @@ export default function KeysPage() {
         <article><b>{ready ? rows.length : "—"}</b><small>Keys</small></article>
         <article><b>{ready ? activeCount : "—"}</b><small>Active</small></article>
         <article><b>{ready ? paymentCount : "—"}</b><small>Payment</small></article>
-        <article><b>{ready ? rows.length - paymentCount : "—"}</b><small>SMS</small></article>
+        <article><b>{ready ? smsCount : "—"}</b><small>SMS</small></article>
       </div>
       <section className="ogw-card">
         <div className="ogw-tools">
@@ -241,7 +244,7 @@ export default function KeysPage() {
                     ) : null}
                     {shown.type ? (
                       <td>
-                        <span className={row.keyType === "sms" ? "ogw-pill" : "ogw-pill ogw-pill--live"}>{typeLabel(row.keyType)}</span>
+                        <span className={row.keyType === "checkout" ? "ogw-pill ogw-pill--live" : "ogw-pill"}>{typeLabel(row.keyType)}</span>
                       </td>
                     ) : null}
                     {shown.key ? (
