@@ -1,4 +1,4 @@
-importScripts("watch.js");
+importScripts("watch.js", "login-plan.js");
 
 const BUILTIN = [/^https:\/\/pay\.uniqbd\.com$/i, /^https:\/\/pay\.amarpin\.com$/i, /^http:\/\/127\.0\.0\.1(?::\d+)?$/i, /^http:\/\/localhost(?::\d+)?$/i];
 
@@ -431,32 +431,8 @@ async function holdRefreshAfterClick() {
   if (stored.watch && stored.watch.key) await chrome.storage.local.set({ watch: { ...stored.watch, at: Date.now() } });
 }
 
-const LOGIN_PAGE = `(() => {
-  function center(el) {
-    const box = el.getBoundingClientRect();
-    if (box.width < 20 || box.height < 12) return null;
-    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
-  }
-  const button = [...document.querySelectorAll("button")].find((el) => /^log\\s*in$/i.test((el.innerText || "").replace(/\\s+/g, " ").trim()));
-  let login = null;
-  if (button) {
-    const spot = center(button);
-    const color = getComputedStyle(button).backgroundColor;
-    const parts = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(color);
-    let pink = false;
-    if (parts) {
-      const red = Number(parts[1]);
-      const green = Number(parts[2]);
-      const blue = Number(parts[3]);
-      pink = red > 160 && red > green + 40 && red > blue + 40;
-    }
-    const disabled = button.disabled || button.hasAttribute("disabled") || /disabled/i.test(String(button.className));
-    login = spot ? { x: spot.x, y: spot.y, active: pink && !disabled } : null;
-  }
-  const heading = [...document.querySelectorAll("h1,h2,h3,p,span,div")].find((el) => /^welcome to bkash$/i.test((el.innerText || "").replace(/\\s+/g, " ").trim()));
-  const blank = heading ? center(heading) : { x: 90, y: 170 };
-  return { blank, login };
-})()`;
+// The same readLoginButton the tests check (login-plan.js), run inside the bKash page.
+const LOGIN_PAGE = `(${readLoginButton.toString()})(document, window)`;
 
 async function readLogin(target) {
   const result = await tool(target, "Runtime.evaluate", { expression: LOGIN_PAGE, returnByValue: true });
@@ -528,9 +504,18 @@ async function signOutBkash(tabId) {
   }
 }
 
-/** The first look is 5 seconds after the refresh. A slow page or Cloudflare check gets this much more time. */
+/** The first look is 5 seconds after the refresh. A slow page or a slow Cloudflare check gets this much more time. */
 const LOGIN_BUTTON_WAIT_MS = 12000;
-const LOGIN_PINK_WAIT_MS = 10000;
+const LOGIN_READY_WAIT_MS = 45000;
+
+function loginState(login) {
+  if (!login) return "no Log In button";
+  const parts = [];
+  if (login.why) parts.push(`off: ${login.why}`);
+  if (login.cloudflare && login.cloudflare !== "none") parts.push(`Cloudflare ${login.cloudflare}`);
+  if (login.color) parts.push(`colour ${login.color}`);
+  return parts.join(", ") || (login.active ? "on" : "not ready");
+}
 
 async function signIntoBkash(tabId) {
   const resting = await chrome.storage.local.get({ rest: false });
@@ -558,21 +543,26 @@ async function signIntoBkash(tabId) {
     }
     if (!page.login) throw new Error("Log In button was not on the bKash page");
     if (!page.login.active && page.blank) {
-      // A click on the page lets Chrome hand over the saved email and password, so Log In turns pink.
+      // A click on the page lets Chrome hand over the saved email and password, so Log In turns on.
+      await noteActivity({ loginAt: Date.now(), login: `Waiting for Log In to turn on (${loginState(page.login)}).` });
       await clickAt(target, page.blank.x, page.blank.y);
       let nudgedAt = Date.now();
-      const pinkBy = Date.now() + LOGIN_PINK_WAIT_MS;
-      while (!page.login?.active && Date.now() < pinkBy) {
-        await delay(300);
+      const readyBy = Date.now() + LOGIN_READY_WAIT_MS;
+      while (!page.login?.active && Date.now() < readyBy) {
+        await delay(400);
+        if (!(await tabOnLogin(tabId))) {
+          await noteActivity({ loginAt: Date.now(), login: "Not needed: bKash signed in by itself." });
+          return true;
+        }
         page = await readLogin(target);
         if (!page.login) break;
-        if (!page.login.active && page.blank && Date.now() - nudgedAt > 3000) {
+        if (!page.login.active && page.blank && Date.now() - nudgedAt > 5000) {
           await clickAt(target, page.blank.x, page.blank.y);
           nudgedAt = Date.now();
         }
       }
     }
-    if (!page.login?.active) throw new Error("Log In did not turn pink");
+    if (!page.login?.active) throw new Error(`Log In stayed off (${loginState(page.login)})`);
     await delay(400);
     await clickAt(target, page.login.x, page.login.y);
     await holdRefreshAfterClick();
@@ -676,8 +666,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.17") {
-    await chrome.storage.local.set({ build: "1.2.17" });
+  if (stored.build !== "1.2.18") {
+    await chrome.storage.local.set({ build: "1.2.18" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();
