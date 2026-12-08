@@ -84,13 +84,14 @@ async function readPage() {
   if (onLoginPage() || reading) return;
   reading = true;
   try {
-    for (let attempt = 0; attempt < 15; attempt += 1) {
+    // Look every half second for 15 seconds; bKash's own list request is also caught by page-hook.js.
+    for (let attempt = 0; attempt < 30; attempt += 1) {
       const rows = scrape();
       if (rows.length) {
         send(rows);
         return;
       }
-      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
     }
   } finally {
     reading = false;
@@ -101,14 +102,15 @@ const LOGIN_WAIT_KEY = "augetway-bkash-login-at";
 const LOGIN_AFTER_REFRESH_MS = 8000;
 let loginTimer = 0;
 
-/** If the Log In click fails, only the click is tried again (no refresh), 8 seconds apart. */
+/** If the Log In click fails, only the click is tried again (no refresh), 3 seconds apart. */
 const LOGIN_CLICK_TRIES = 3;
+const LOGIN_RETRY_MS = 3000;
 
 function clickLogin(tryNumber = 1) {
   portalSend({ type: "arm-login" }, (response) => {
     if (response?.ok === true || tryNumber >= LOGIN_CLICK_TRIES || !onLoginPage()) return;
     clearTimeout(loginTimer);
-    loginTimer = window.setTimeout(() => clickLogin(tryNumber + 1), LOGIN_AFTER_REFRESH_MS);
+    loginTimer = window.setTimeout(() => clickLogin(tryNumber + 1), LOGIN_RETRY_MS);
   });
 }
 
@@ -165,6 +167,24 @@ async function logoutPortal() {
   return trustedPoint(page.x, page.y);
 }
 
+/**
+ * A submitted transaction ID is still not verified while bKash is signed in: read the list on screen again,
+ * and ask page-hook.js to repeat bKash's own list request (no page refresh). The repeat runs at most every
+ * 5 seconds in the first 2 minutes after the page loaded, then every 15 seconds.
+ */
+const pageLoadedAt = Date.now();
+let lastRepeatAt = 0;
+
+function recheck() {
+  if (onLoginPage()) return;
+  send(scrape());
+  const now = Date.now();
+  const gap = now - pageLoadedAt < 120000 ? 5000 : 15000;
+  if (now - lastRepeatAt < gap) return;
+  lastRepeatAt = now;
+  window.postMessage({ source: "augetway-bkash-cmd", cmd: "refetch" }, window.location.origin);
+}
+
 function reply(sendResponse, payload) {
   try {
     sendResponse(payload);
@@ -203,6 +223,11 @@ try {
       if (message?.type === "read") {
         readPage();
         reply(sendResponse, { ok: true });
+        return;
+      }
+      if (message?.type === "recheck") {
+        recheck();
+        reply(sendResponse, { ok: true });
       }
     } catch {
       /* Same reload case. A dead page script must not surface as an extension error. */
@@ -214,7 +239,7 @@ try {
 
 const portalTick = window.setInterval(() => {
   if (!portalSend({ type: "portal-tick" })) window.clearInterval(portalTick);
-}, 4000);
+}, 1000);
 
 portalSend({ type: "portal-config" }, (cfg) => {
   if (cfg?.enabled !== true) return;

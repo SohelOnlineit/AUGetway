@@ -100,3 +100,16 @@ test("the logout is due only once its time has come", () => {
   assert.equal(logoutIsDue({ at: 100, why: "paid" }, 99), false);
   assert.equal(logoutIsDue({ at: 100, why: "paid" }, 100), true);
 });
+
+const { deskCheckAllowed, DESK_CHECK_GAP_MS, REFRESH_LOGIN_GAP_MS } = require("./watch.js");
+
+test("desk checks stay under the desk's limit of 30 a minute", () => {
+  assert.ok(60000 / DESK_CHECK_GAP_MS <= 24, "at most 24 checks a minute, room left under 30");
+  assert.equal(deskCheckAllowed(0, 5), true);
+  assert.equal(deskCheckAllowed(1000, 1000 + DESK_CHECK_GAP_MS - 1), false);
+  assert.equal(deskCheckAllowed(1000, 1000 + DESK_CHECK_GAP_MS), true);
+});
+
+test("a second customer's refresh can never cut off a running login", () => {
+  assert.ok(REFRESH_LOGIN_GAP_MS >= LOGIN_AFTER_REFRESH_MS + 3000, "the gap covers the 8 second wait plus a slow page load");
+});

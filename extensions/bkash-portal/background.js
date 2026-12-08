@@ -188,8 +188,13 @@ function idsOf(items) {
   return [...new Set((Array.isArray(items) ? items : []).map((item) => String(item?.trxId || item || "").split("@")[0].trim().toUpperCase()).filter(Boolean))].slice(0, 5);
 }
 
+let lastDeskCheckAt = 0;
+
 async function look() {
   if (looking || loggingOut || signingIn) return;
+  // Every timer and tab asks often; the desk is asked at most once every 2.5 seconds (see watch.js).
+  if (!deskCheckAllowed(lastDeskCheckAt, Date.now())) return;
+  lastDeskCheckAt = Date.now();
   looking = true;
   try {
   const stored = await chrome.storage.local.get({ enabled: false, watch: null, rest: false, restKey: "", logoutAt: 0 });
@@ -236,6 +241,10 @@ async function look() {
   const decision = portalShouldReload(fresh.watch, wants, Date.now());
   if (decision.action === "idle" || decision.action === "wait") {
     await chrome.storage.local.set({ watch: decision.state });
+    // Signed in and a submitted ID is still not verified: read bKash's list again, without a refresh.
+    if (decision.action === "idle" && wants.length && tab?.id && mode !== "login") {
+      chrome.tabs.sendMessage(tab.id, { type: "recheck" }).catch(() => {});
+    }
     await noteActivity({
       step: decision.action === "wait"
         ? "A new transaction ID waits until the running login is done."
@@ -521,16 +530,18 @@ async function runInPage(target, fn, args, gesture = false) {
  * 1. A DevTools user gesture: Chrome treats it as that person and hands the email and password over.
  * 2. Clicks into each box, End (moves the cursor, changes nothing) and Escape (closes Chrome's list).
  * 3. The form is told the boxes have values.
- * Returns whether the mouse clicks reached the page, for the log.
+ * Steps 2 is skipped when this PC is known to drop the extension's mouse clicks.
+ * Returns whether the mouse clicks reached the page (null when no click was sent).
  */
-async function wakeForm(target, page) {
+async function wakeForm(target, page, useMouse) {
   await runInPage(target, wakeLoginForm, "document, window", true);
+  if (!useMouse) return null;
   const fields = Array.isArray(page?.fields) ? page.fields : [];
   const spots = fields.length ? fields : page?.blank ? [page.blank] : [];
   const pressesBefore = Number(await runInPage(target, countMousePresses, "window")) || 0;
   for (const spot of spots) {
     await clickAt(target, spot.x, spot.y);
-    await delay(150);
+    await delay(100);
   }
   if (fields.length) {
     await pressKey(target, "End", "End", 35);
@@ -538,14 +549,44 @@ async function wakeForm(target, page) {
   }
   const pressesAfter = Number(await runInPage(target, countMousePresses, "window")) || 0;
   await runInPage(target, wakeLoginForm, "document, window", true);
-  return pressesAfter > pressesBefore;
+  const reached = pressesAfter > pressesBefore;
+  await rememberMouse(reached);
+  return reached;
+}
+
+/**
+ * Whether the extension's mouse clicks reach the bKash page on this PC: true, false, or null (not known yet).
+ * It is remembered, so a PC where they never arrive goes straight to the page press and loses no time.
+ */
+async function mouseKnown() {
+  const stored = await chrome.storage.local.get({ mouseWorks: null });
+  return typeof stored.mouseWorks === "boolean" ? stored.mouseWorks : null;
+}
+
+async function rememberMouse(works) {
+  await chrome.storage.local.set({ mouseWorks: works === true });
+}
+
+/** The order to try: the way known to work first, the other one as the fallback. */
+async function pressOrder() {
+  return (await mouseKnown()) === false ? ["page", "mouse"] : ["mouse", "page"];
+}
+
+/** A mouse click that also tells whether it reached the page. */
+async function clickWithProbe(target, x, y) {
+  const before = Number(await runInPage(target, countMousePresses, "window")) || 0;
+  await clickAt(target, x, y);
+  const after = Number(await runInPage(target, countMousePresses, "window")) || 0;
+  const reached = after > before;
+  await rememberMouse(reached);
+  return reached;
 }
 
 /** Did bKash take the click? It leaves the login page, or Log In turns off while it signs in. */
 async function loginStarted(tabId, target, ms) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    await delay(300);
+    await delay(250);
     if (!(await tabOnLogin(tabId))) return true;
     const page = await readLogin(target).catch(() => null);
     if (page && (!page.login || !page.login.active)) return true;
@@ -585,10 +626,12 @@ async function readLogout(target) {
   return result?.result?.value || { step: "missing" };
 }
 
-async function waitForLogoutConfirm(target, tries) {
+/** Polls until bKash shows its "Yes, Logout" window, for at most ms. */
+async function waitForLogoutConfirm(target, ms) {
+  const until = Date.now() + ms;
   let page = await readLogout(target);
-  for (let attempt = 0; attempt < tries && page.step !== "confirm"; attempt += 1) {
-    await delay(300);
+  while (page.step !== "confirm" && Date.now() < until) {
+    await delay(250);
     page = await readLogout(target);
   }
   return page;
@@ -598,12 +641,20 @@ async function waitForLogoutConfirm(target, tries) {
 async function loggedOutWithin(tabId, target, ms) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    await delay(400);
+    await delay(250);
     if (await tabOnLogin(tabId)) return true;
     const page = await readLogout(target).catch(() => null);
     if (page && page.step === "missing") return true;
   }
   return false;
+}
+
+/** One logout press: the mouse (only counts if it reached the page) or the page press. */
+async function pressLogout(way, target) {
+  if (way === "page") return (await runInPage(target, pressLogoutStep, "document", true)) !== "missing";
+  const page = await readLogout(target);
+  if (page.step === "missing") return false;
+  return clickWithProbe(target, page.x, page.y);
 }
 
 async function signOutBkash(tabId) {
@@ -613,25 +664,28 @@ async function signOutBkash(tabId) {
   try {
     // Attaching is inside the try, so a failed attach still clears loggingOut.
     await attachDebugger(target);
-    await delay(800);
+    const order = await pressOrder();
+    // Chrome's "started debugging" bar can move the page; mouse positions are read after it.
+    if (order[0] === "mouse") await delay(800);
     let page = await readLogout(target);
     if (page.step === "missing") throw new Error("Logout was not on the bKash page");
+    // Step 1: open the logout window (the way known to work first, then the other way).
     if (page.step === "menu") {
-      await clickAt(target, page.x, page.y);
-      page = await waitForLogoutConfirm(target, 8);
-      if (page.step !== "confirm") {
-        // The mouse did not open it: press Logout from inside the page.
-        await runInPage(target, pressLogoutStep, "document", true);
-        page = await waitForLogoutConfirm(target, 16);
+      for (const way of order) {
+        if (!(await pressLogout(way, target))) continue;
+        page = await waitForLogoutConfirm(target, 3000);
+        if (page.step === "confirm") break;
       }
     }
     if (page.step !== "confirm") throw new Error("bKash did not open the logout confirm");
-    await delay(250);
-    await clickAt(target, page.x, page.y);
-    if (await loggedOutWithin(tabId, target, 5000)) return true;
-    // The mouse did not press "Yes, Logout": press it from inside the page.
-    await runInPage(target, pressLogoutStep, "document", true);
-    if (await loggedOutWithin(tabId, target, 8000)) return true;
+    // Step 2: "Yes, Logout", then check that bKash really logged out.
+    for (const way of order) {
+      if (!(await pressLogout(way, target))) continue;
+      if (await loggedOutWithin(tabId, target, 4000)) {
+        await noteActivity({ logoutHow: way === "page" ? "page click" : "mouse click" });
+        return true;
+      }
+    }
     throw new Error("Logout was pressed, but bKash stayed signed in");
   } finally {
     loggingOut = false;
@@ -644,9 +698,9 @@ const LOGIN_BUTTON_WAIT_MS = 12000;
 const LOGIN_READY_WAIT_MS = 45000;
 
 /** How often the form is woken again while Log In stays off. */
-const WAKE_AGAIN_MS = 5000;
-/** How long bKash gets to react to a press before the next way of pressing is tried. */
-const PRESS_CHECK_MS = 5000;
+const WAKE_AGAIN_MS = 3000;
+/** How long bKash gets to react to a press before the other way of pressing is tried. */
+const PRESS_CHECK_MS = 3000;
 
 /** Says why Log In is off. Of the email and password boxes it shows only how many characters they hold. */
 function loginState(page) {
@@ -677,9 +731,11 @@ async function signIntoBkash(tabId) {
   try {
     // Attaching is inside the try, so a failed attach still clears signingIn.
     await attachDebugger(target);
+    const order = await pressOrder();
+    const useMouse = order[0] === "mouse";
     // Chrome now shows its "started debugging this browser" bar, which can push the page down.
-    // Wait for it, so every position is read after the page has moved.
-    await delay(800);
+    // Mouse positions are read after it; a PC that uses the page press does not wait for it.
+    if (useMouse) await delay(800);
     let page = await readLogin(target);
     const buttonBy = Date.now() + LOGIN_BUTTON_WAIT_MS;
     while (!page.login && Date.now() < buttonBy) {
@@ -687,21 +743,19 @@ async function signIntoBkash(tabId) {
         await signedIn("Not needed: bKash signed in by itself.");
         return true;
       }
-      await delay(500);
+      await delay(250);
       page = await readLogin(target);
     }
     if (!page.login) throw new Error("Log In button was not on the bKash page");
-    // null: not tried yet. The wake below finds out whether the extension's mouse clicks reach the page.
-    let mouseReached = null;
     if (!page.login.active) {
       // After the refresh Chrome holds back the saved email and password, so bKash keeps Log In off.
       // A DevTools user gesture hands them over; then the form is told the boxes have values.
       await noteActivity({ loginAt: Date.now(), login: `Waiting for Log In to turn on (${loginState(page)}).` });
-      mouseReached = await wakeForm(target, page);
+      await wakeForm(target, page, useMouse);
       let wokeAt = Date.now();
       const readyBy = Date.now() + LOGIN_READY_WAIT_MS;
       while (!page.login?.active && Date.now() < readyBy) {
-        await delay(400);
+        await delay(250);
         if (!(await tabOnLogin(tabId))) {
           await signedIn("Not needed: bKash signed in by itself.");
           return true;
@@ -709,36 +763,36 @@ async function signIntoBkash(tabId) {
         page = await readLogin(target);
         if (!page.login) break;
         if (!page.login.active && Date.now() - wokeAt > WAKE_AGAIN_MS) {
-          if (await wakeForm(target, page)) mouseReached = true;
+          await wakeForm(target, page, useMouse);
           wokeAt = Date.now();
         }
       }
     }
-    const mouseNote = mouseReached === null ? "" : mouseReached ? "mouse reaches the page" : "mouse does not reach the page";
-    if (!page.login?.active) throw new Error(`Log In stayed off (${[loginState(page), mouseNote].filter(Boolean).join(", ")})`);
-    // Bring Log In to the middle of the screen and read where it is right before the click.
-    await runInPage(target, centerLoginButton, "document");
-    await delay(300);
-    page = await readLogin(target);
-    if (!page.login?.active) throw new Error(`Log In turned off before the click (${loginState(page)})`);
+    if (!page.login?.active) throw new Error(`Log In stayed off (${loginState(page)})`);
+    // Press Log In: the way known to work on this PC first (the wake may just have found out),
+    // the other way if bKash does not react.
     let how = "";
     let started = false;
-    if (mouseReached !== false) {
-      await clickAt(target, page.login.x, page.login.y);
-      await holdRefreshAfterClick();
-      how = "mouse click";
-      started = await loginStarted(tabId, target, PRESS_CHECK_MS);
-    }
-    if (!started) {
-      // The mouse does not reach the page, or bKash ignored it: press the button from inside the page.
-      const pressed = await runInPage(target, pressLoginButton, "document", true);
-      if (pressed) {
-        await holdRefreshAfterClick();
-        how = "page click";
-        started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+    for (const way of await pressOrder()) {
+      if (way === "mouse") {
+        // Bring Log In to the middle of the screen and read where it is right before the click.
+        await runInPage(target, centerLoginButton, "document");
+        await delay(150);
+        page = await readLogin(target);
+        if (!page.login?.active) continue;
+        // A click that never reached the page goes straight to the other way.
+        if (!(await clickWithProbe(target, page.login.x, page.login.y))) continue;
+      } else if (!(await runInPage(target, pressLoginButton, "document", true))) {
+        continue;
       }
+      await holdRefreshAfterClick();
+      how = way === "mouse" ? "mouse click" : "page click";
+      started = await loginStarted(tabId, target, PRESS_CHECK_MS);
+      if (started) break;
     }
     if (!started) throw new Error(`Log In was pressed, but bKash stayed on the login page (${loginState(await readLogin(target).catch(() => null))})`);
+    const mouse = await mouseKnown();
+    const mouseNote = mouse === null ? "" : mouse ? "mouse reaches the page" : "mouse does not reach the page";
     await signedIn(`Log In clicked (${[how, mouseNote].filter(Boolean).join(", ")}).`);
     return true;
   } finally {
@@ -839,8 +893,8 @@ let fastWatch = 0;
 
 lockSecret().then(async () => {
   const stored = await chrome.storage.local.get({ build: "" });
-  if (stored.build !== "1.2.21") {
-    await chrome.storage.local.set({ build: "1.2.21" });
+  if (stored.build !== "1.2.22") {
+    await chrome.storage.local.set({ build: "1.2.22" });
     await chrome.storage.local.remove("watch");
   }
   armAlarm();

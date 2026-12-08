@@ -20,8 +20,21 @@ function portalMayWake(resting, restKey, wants) {
 
 /** Wait this long after the refresh before the Log In button is clicked. */
 var LOGIN_AFTER_REFRESH_MS = 8000;
-/** A refresh and its Log In click are still running during this gap, so a second submit waits instead of cutting it off. */
-var REFRESH_LOGIN_GAP_MS = 15000;
+/**
+ * A refresh and its Log In click are still running during this gap, so a second submit waits instead of
+ * cutting it off. It must stay longer than LOGIN_AFTER_REFRESH_MS plus a slow page load.
+ */
+var REFRESH_LOGIN_GAP_MS = 12000;
+
+/**
+ * The desk allows 30 checks a minute from one address. One check every 2.5 seconds is 24 a minute,
+ * however many bKash tabs or timers ask, so a check is never refused for asking too often.
+ */
+var DESK_CHECK_GAP_MS = 2500;
+
+function deskCheckAllowed(lastAt, now) {
+  return !lastAt || now - lastAt >= DESK_CHECK_GAP_MS;
+}
 
 /**
  * One submitted transaction ID gets exactly one refresh. Log In is clicked 8 seconds later, and that
@@ -65,5 +78,8 @@ function logoutIsDue(plan, now) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, LOGIN_AFTER_REFRESH_MS, LOGOUT_AFTER_PAID_MS, LOGOUT_AFTER_UNPAID_MS };
+  module.exports = {
+    portalShouldReload, portalMayWake, portalWantKey, logoutPlan, logoutIsDue, deskCheckAllowed,
+    LOGIN_AFTER_REFRESH_MS, REFRESH_LOGIN_GAP_MS, DESK_CHECK_GAP_MS, LOGOUT_AFTER_PAID_MS, LOGOUT_AFTER_UNPAID_MS,
+  };
 }
