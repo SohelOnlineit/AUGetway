@@ -23,6 +23,7 @@ import { hashPhoneKey, newPhoneKey } from "./phone-key";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
+import { merchantMaySendSms } from "./sms-access";
 import { acceptPortalPayment, portalCanonical, portalIp, portalIpAllowed, portalNonceOk, portalNoticeBody, portalRule, portalSignatureOk, portalTimestampOk, portalWantsCanonical, portalWirePayments } from "./portal-bkash";
 import { browserHttpUrl, merchantReturnUrl, postPublicJson, publicHttpUrl } from "./public-url";
 import { matchWithoutWaitingForSnapshot } from "./payment-security";
@@ -2648,7 +2649,7 @@ export class PayService implements OnModuleInit {
 
   async smsStatus(token: string) {
     const key = await this.keyFromToken(token);
-    this.requireAbility(key, "sms:send");
+    this.requireSms(key);
     const phones = await this.prisma.handset.count({ where: { ownerId: key.ownerId } });
     if (!phones) throw new BadRequestException("No phone is registered on this desk");
     return { ok: true as const, phones };
@@ -2656,7 +2657,7 @@ export class PayService implements OnModuleInit {
 
   async sendPublicSms(token: string, input: { to: string; message: string }) {
     const key = await this.keyFromToken(token);
-    this.requireAbility(key, "sms:send");
+    this.requireSms(key);
     const senderId = await this.smsSenderId(key.ownerId);
     const chosen = senderId
       ? await this.prisma.handset.findFirst({ where: { id: senderId, ownerId: key.ownerId } })
@@ -3877,6 +3878,10 @@ export class PayService implements OnModuleInit {
   private requireAbility(key: { abilities: unknown }, ability: string) {
     const list = Array.isArray(key.abilities) ? key.abilities : [];
     if (!list.includes(ability)) throw new UnauthorizedException("This key does not allow that action");
+  }
+
+  private requireSms(key: { abilities: unknown }) {
+    if (!merchantMaySendSms(key.abilities)) throw new UnauthorizedException("This key does not allow that action");
   }
 
   private blankSite(): SiteCard {
