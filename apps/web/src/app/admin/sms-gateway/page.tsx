@@ -40,6 +40,12 @@ function isOnline(value: string | null) {
   return Boolean(value);
 }
 
+/** The line under a phone's name. A pair: ID looks like a key, so it is never shown as one. */
+function deviceMeta(row: { uid: string; model?: string | null }) {
+  if (row.uid.startsWith("pair:")) return "Waiting for the app to sign in with its phone key";
+  return row.model || `Device ID ${row.uid}`;
+}
+
 export default function SmsGatewayPage() {
   const [rows, setRows] = useState<Handset[]>([]);
   const [query, setQuery] = useState("");
@@ -242,13 +248,23 @@ export default function SmsGatewayPage() {
           <button type="button" disabled={busy || rows.length === 0} onClick={() => void signOutPhones()}>Sign out every phone</button>
         </div>
         {phoneKey ? (
-          <div className="dev-key">
-            <p className="muted">Phone key, shown once. Copy it into the AU-Getway app, then sign in. It is not shown again.</p>
+          <div className="dev-key" role="status">
+            <strong className="dev-key-title">Phone key</strong>
             <div className="dev-key-row">
               <code className="dev-key-code">{phoneKey}</code>
               <button type="button" onClick={() => void copyPhoneKey()}>{keyCopied ? "Copied" : "Copy"}</button>
             </div>
+            <ol className="dev-key-steps">
+              <li>Press Copy, or type the key. Case, dashes and spaces do not matter.</li>
+              <li>In the AU-Getway app, put it in the <b>Phone key</b> box.</li>
+              <li>Enter the email and password, then press Sign in.</li>
+            </ol>
+            <p className="muted">This key is shown only now. The <b>pair:…</b> line in the list below is the device&apos;s ID, not the key.</p>
           </div>
+        ) : rows.some((row) => row.uid.startsWith("pair:")) ? (
+          <p className="muted dev-key-hint">
+            A phone is waiting to sign in. Its key was shown once and is not shown again. Lost it? Press <b>New phone key</b> for a new one, then delete the unused line.
+          </p>
         ) : null}
         {error ? <p className="error dev-error">{error}</p> : null}
         <div className="dev-body">
@@ -283,7 +299,7 @@ export default function SmsGatewayPage() {
                           </span>
                           <div>
                             <div className="name">{row.label}</div>
-                            <div className="node-meta">{row.model || row.uid}</div>
+                            <div className="node-meta">{deviceMeta(row)}</div>
                             <button type="button" className={row.sendsSms ? "dev-sim" : "dev-sendpick"} disabled={busy} onClick={() => void chooseSender(row)}>
                               {row.sendsSms ? "Sends SMS" : "Send SMS from this phone"}
                             </button>
@@ -361,7 +377,7 @@ export default function SmsGatewayPage() {
                 </span>
                 <div>
                   <div className="name">{editing.label}</div>
-                  <div className="node-meta">{editing.model || editing.uid}</div>
+                  <div className="node-meta">{deviceMeta(editing)}</div>
                 </div>
               </div>
               <label>
