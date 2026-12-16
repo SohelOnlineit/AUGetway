@@ -32,6 +32,7 @@ import { PrismaService } from "./prisma.service";
 import { forgetSavedAllow } from "./site-gate";
 import { reportBounds } from "./report-bounds";
 import { assertLoginOpen, clearLoginFailure, noteLoginFailure, paddingHash, sessionStamp } from "./session";
+import { phoneSignInMarker, phoneTokenBinding } from "./desk-rules";
 import { isDesignPreviewCheckoutId } from "./design-preview";
 
 type MoneyRow = { toString(): string };
@@ -622,7 +623,13 @@ export class PayService implements OnModuleInit {
       throw new UnauthorizedException("That code is wrong or was already used. Wait for the next code and try again.");
     }
     clearLoginFailure(normalized, address);
-    if (handset) return this.session(user, "handset", handset.id);
+    if (handset) {
+      // The password and this phone's key were just proved, so this sign-in replaces the phone's old one.
+      // Before, the old token's fingerprint stayed on the phone: the new token got a 401 on its first
+      // call and the app signed itself straight out, every time it signed in again.
+      await this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: phoneSignInMarker(Date.now()) } });
+      return this.session(user, "handset", handset.id);
+    }
     return this.session(user, "desk");
   }
 
@@ -2762,16 +2769,9 @@ export class PayService implements OnModuleInit {
   private async bindHandsetToken<T extends { id: string; tokenHash: string }>(handset: T): Promise<T> {
     const cred = currentRequest()?.handsetCredential;
     if (!cred) return handset;
-    if (handset.tokenHash.startsWith("revoked:")) {
-      const revokedAt = Number(handset.tokenHash.slice("revoked:".length));
-      const issuedMs = (currentRequest()?.handsetIssuedAt ?? 0) * 1000;
-      if (!Number.isFinite(revokedAt) || issuedMs <= revokedAt) {
-        throw new UnauthorizedException("This phone was signed out. Sign in again.");
-      }
-      return this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: cred } }) as unknown as Promise<T>;
-    }
-    if (handset.tokenHash && handset.tokenHash !== cred) throw new UnauthorizedException("This phone was signed out. Sign in again.");
-    if (!handset.tokenHash) {
+    const verdict = phoneTokenBinding(handset.tokenHash, cred, currentRequest()?.handsetIssuedAt ?? 0);
+    if (verdict === "refuse") throw new UnauthorizedException("This phone was signed out. Sign in again.");
+    if (verdict === "bind") {
       return this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: cred } }) as unknown as Promise<T>;
     }
     return handset;
@@ -2790,7 +2790,7 @@ export class PayService implements OnModuleInit {
     return { ok: true as const };
   }
 
-  /** Signs every phone out. The next sign-in on each phone gets a new 30-day token. */
+  /** Signs every phone out. The next sign-in on each phone gets a new 10-year token. */
   async revokeAllHandsets(ownerId: string) {
     const tokenHash = `revoked:${Date.now()}`;
     const result = await this.prisma.handset.updateMany({ where: { ownerId }, data: { tokenHash } });
@@ -3361,7 +3361,9 @@ export class PayService implements OnModuleInit {
       // The website token must not be able to call the phone routes. See tokenDevice.
       device,
       ...(handsetId ? { hid: handsetId } : {}),
-    }, { expiresIn: device === "handset" ? "30d" : DESK_TOKEN_SECONDS });
+      // A phone stays signed in for 10 years. It is still signed out by a password change, by
+      // "sign out" for that phone on the desk, or by signing that phone in again.
+    }, { expiresIn: device === "handset" ? "3650d" : DESK_TOKEN_SECONDS });
     return {
       accessToken,
       user: { id: user.id, email: user.email, name: user.name, role: user.deskId ? "admin" : "owner" },

@@ -110,3 +110,24 @@ export function withoutCookie(header: string | undefined, name: string): string 
     .filter((part) => part && part.slice(0, Math.max(part.indexOf("="), 0)).trim() !== name);
   return kept.length ? kept.join("; ") : undefined;
 }
+
+/**
+ * A phone keeps one sign-in. Its row holds the fingerprint of the token it uses, or "revoked:<ms>"
+ * after a sign-out: then the first token issued later binds, and older ones are refused.
+ */
+export function phoneTokenBinding(saved: string, credential: string, issuedAtSeconds: number): "ok" | "bind" | "refuse" {
+  if (saved.startsWith("revoked:")) {
+    const revokedAt = Number(saved.slice("revoked:".length));
+    return Number.isFinite(revokedAt) && issuedAtSeconds * 1000 > revokedAt ? "bind" : "refuse";
+  }
+  if (!saved) return "bind";
+  return saved === credential ? "ok" : "refuse";
+}
+
+/**
+ * Written when a phone signs in with the password and its phone key. A token issued in this second
+ * or later binds; the phone's earlier token is refused. A JWT's iat is whole seconds, hence the rounding.
+ */
+export function phoneSignInMarker(nowMs: number): string {
+  return `revoked:${Math.floor(nowMs / 1000) * 1000 - 1}`;
+}

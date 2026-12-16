@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { tokenDevice } from "./desk-device.ts";
-import { cookieIsSecure, deskCookieAttributes, deskCookieIgnored, deskSessionLifetimeOk, deskWriteAllowed, handsetMayCall, mainAdminMayUseDesk, withoutCookie } from "./desk-rules.ts";
+import { cookieIsSecure, deskCookieAttributes, deskCookieIgnored, deskSessionLifetimeOk, deskWriteAllowed, handsetMayCall, mainAdminMayUseDesk, phoneSignInMarker, phoneTokenBinding, withoutCookie } from "./desk-rules.ts";
 
 const hour = 60 * 60;
 const year = 365 * 24 * hour;
@@ -66,6 +66,21 @@ test("an old desk cookie on a phone write is dropped, not refused", () => {
   assert.equal(withoutCookie("a=1; uniqpay_desk=xyz; b=2", "uniqpay_desk"), "a=1; b=2");
   assert.equal(withoutCookie("uniqpay_desk=xyz", "uniqpay_desk"), undefined);
   assert.equal(withoutCookie(undefined, "uniqpay_desk"), undefined);
+});
+
+test("a new phone sign-in replaces the old token instead of being thrown out", () => {
+  const now = 1_800_000_000_500;
+  const marker = phoneSignInMarker(now);
+  const second = Math.floor(now / 1000);
+  // The token signed right after the sign-in binds, even within the same second.
+  assert.equal(phoneTokenBinding(marker, "new", second), "bind");
+  // The phone's earlier token is refused.
+  assert.equal(phoneTokenBinding(marker, "old", second - 1), "refuse");
+  // Once bound, the same token keeps working and another token does not.
+  assert.equal(phoneTokenBinding("new", "new", second), "ok");
+  assert.equal(phoneTokenBinding("new", "old", second), "refuse");
+  assert.equal(phoneTokenBinding("", "new", second), "bind");
+  assert.equal(phoneTokenBinding("revoked:nope", "new", second), "refuse");
 });
 
 test("the main admin cannot use the desk until two-factor is on", () => {
