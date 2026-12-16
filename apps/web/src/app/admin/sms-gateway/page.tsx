@@ -56,6 +56,7 @@ export default function SmsGatewayPage() {
   const [removing, setRemoving] = useState<Handset | null>(null);
   const [busy, setBusy] = useState(false);
   const [phoneKey, setPhoneKey] = useState("");
+  const [keyCopied, setKeyCopied] = useState(false);
 
   async function signOutPhones() {
     if (busy || rows.length === 0) return;
@@ -72,6 +73,16 @@ export default function SmsGatewayPage() {
     }
   }
 
+  async function copyPhoneKey() {
+    try {
+      await navigator.clipboard.writeText(phoneKey);
+      setKeyCopied(true);
+      window.setTimeout(() => setKeyCopied(false), 2000);
+    } catch {
+      setError("Could not copy. Select the key and copy it by hand.");
+    }
+  }
+
   async function createPhoneKey() {
     if (busy) return;
     setBusy(true);
@@ -79,6 +90,7 @@ export default function SmsGatewayPage() {
     setPhoneKey("");
     try {
       const row = await api<{ secret: string }>("/desk/handsets/pair", { method: "POST" });
+      setKeyCopied(false);
       setPhoneKey(row.secret);
       load();
     } catch (reason) {
@@ -230,9 +242,13 @@ export default function SmsGatewayPage() {
           <button type="button" disabled={busy || rows.length === 0} onClick={() => void signOutPhones()}>Sign out every phone</button>
         </div>
         {phoneKey ? (
-          <p className="muted">
-            Phone key, shown once: <code>{phoneKey}</code>. Type it into the AU-Getway app, then sign in. It is not shown again.
-          </p>
+          <div className="dev-key">
+            <p className="muted">Phone key, shown once. Copy it into the AU-Getway app, then sign in. It is not shown again.</p>
+            <div className="dev-key-row">
+              <code className="dev-key-code">{phoneKey}</code>
+              <button type="button" onClick={() => void copyPhoneKey()}>{keyCopied ? "Copied" : "Copy"}</button>
+            </div>
+          </div>
         ) : null}
         {error ? <p className="error dev-error">{error}</p> : null}
         <div className="dev-body">

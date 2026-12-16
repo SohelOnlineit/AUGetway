@@ -19,7 +19,7 @@ import { manualPaidMode } from "./manual-paid";
 import { currentRequest } from "./request-context";
 import { DESK_TOKEN_SECONDS } from "./desk-cookie";
 import { phoneKeyPresented } from "./desk-device";
-import { hashPhoneKey, newPhoneKey } from "./phone-key";
+import { newPhoneKey, phoneKeyHashes, storedPhoneKeyHash } from "./phone-key";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, portalLookAllowed, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
@@ -601,7 +601,7 @@ export class PayService implements OnModuleInit {
     const phone = client === "handset" && phoneKeyPresented(deviceKey);
     // A random string is not enough to skip the password check's bot wall. The key must already be on a handset.
     const handset = phone
-      ? await this.prisma.handset.findFirst({ where: { loginSecretHash: hashPhoneKey(deviceKey ?? "") } })
+      ? await this.prisma.handset.findFirst({ where: { loginSecretHash: { in: phoneKeyHashes(deviceKey ?? "") } } })
       : null;
     if (client === "handset" && !handset?.loginSecretHash) {
       noteLoginFailure(normalized, address);
@@ -2569,7 +2569,7 @@ export class PayService implements OnModuleInit {
         ownerId,
         uid: `pair:${randomBytes(9).toString("hex")}`,
         label: "New phone",
-        loginSecretHash: hashPhoneKey(secret),
+        loginSecretHash: storedPhoneKeyHash(secret),
       },
     });
     return { id: handset.id, secret };
