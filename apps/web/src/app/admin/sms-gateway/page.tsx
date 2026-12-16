@@ -36,8 +36,12 @@ function seenAgo(value: string | null) {
   return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
+// The app sends a heartbeat about every 20 seconds. A phone silent for 2 minutes is offline.
+const ONLINE_MS = 2 * 60 * 1000;
+
 function isOnline(value: string | null) {
-  return Boolean(value);
+  if (!value) return false;
+  return Date.now() - new Date(value).getTime() < ONLINE_MS;
 }
 
 /** The line under a phone's name. A pair: ID looks like a key, so it is never shown as one. */
@@ -119,8 +123,8 @@ export default function SmsGatewayPage() {
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = rows.filter((row) => {
-      if (focus === "on" && !row.lastSeenAt) return false;
-      if (focus === "off" && row.lastSeenAt) return false;
+      if (focus === "on" && !isOnline(row.lastSeenAt)) return false;
+      if (focus === "off" && isOnline(row.lastSeenAt)) return false;
       if (focus === "sms" && !row.sendsSms) return false;
       return !needle || `${row.label} ${row.model ?? ""} ${row.uid}`.toLowerCase().includes(needle);
     });
@@ -196,7 +200,7 @@ export default function SmsGatewayPage() {
     }
   }
 
-  const seen = rows.filter((row) => row.lastSeenAt).length;
+  const seen = rows.filter((row) => isOnline(row.lastSeenAt)).length;
   const sending = rows.filter((row) => row.sendsSms).length;
 
   function show(next: "all" | "on" | "off" | "sms") {

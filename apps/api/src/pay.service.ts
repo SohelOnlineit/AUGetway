@@ -740,7 +740,8 @@ export class PayService implements OnModuleInit {
       this.prisma.bill.count({ where: { ownerId } }),
       this.prisma.payLink.count({ where: { ownerId } }),
       this.prisma.merchantKey.count({ where: { ownerId } }),
-      this.prisma.handset.count({ where: { ownerId, lastSeenAt: { not: null } } }),
+      // Online means a heartbeat in the last 2 minutes, as on the Devices page.
+      this.prisma.handset.count({ where: { ownerId, lastSeenAt: { gte: new Date(Date.now() - 2 * 60 * 1000) } } }),
       this.prisma.checkout.aggregate({
         where: { ownerId, status: "paid" },
         _sum: { payable: true },
