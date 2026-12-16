@@ -88,3 +88,25 @@ export function deskWriteAllowed(input: {
   const names = [hostName(input.host), hostName(input.forwardedHost)].filter(Boolean);
   return names.includes(source);
 }
+
+/**
+ * A write that carries the desk cookie but no Origin and no Referer did not come from a browser:
+ * browsers send Origin on every POST, PUT, PATCH and DELETE (a hidden one is "null", which is not empty).
+ * The Android app keeps cookies in its own jar, so an old desk cookie can ride along with its phone
+ * requests. Such a request is served as if it had no cookie, and the cookie is cleared there.
+ */
+export function deskCookieIgnored(input: { method: string; hasDeskCookie: boolean; origin?: string; referer?: string }): boolean {
+  const method = input.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
+  if (!input.hasDeskCookie) return false;
+  return !(input.origin ?? "").trim() && !(input.referer ?? "").trim();
+}
+
+/** The Cookie header with one cookie taken out; undefined when nothing is left. */
+export function withoutCookie(header: string | undefined, name: string): string | undefined {
+  const kept = (header ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part && part.slice(0, Math.max(part.indexOf("="), 0)).trim() !== name);
+  return kept.length ? kept.join("; ") : undefined;
+}

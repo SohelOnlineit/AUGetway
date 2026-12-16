@@ -10,6 +10,12 @@ import { SERVICES, emptyBooks, formatTaka, mergeRemote, normalizeBook, parseTaka
 const DESK = "https://pay.uniqbd.com/api";
 const APP = "AU-Getway/2.36";
 
+// The app signs in with a bearer token, never a cookie. Android keeps cookies in the app's own jar,
+// and an old website cookie in it made pay.uniqbd.com refuse the sign-in. So no cookie is sent or kept.
+function deskFetch(url: string, init: RequestInit = {}) {
+  return fetch(url, { ...init, credentials: "omit" });
+}
+
 function pulsePayload(uid: string, label: string) {
   const battery = batteryLevel();
   return JSON.stringify({
@@ -313,7 +319,7 @@ function App() {
     setBalanceOn(next);
     await writeStore("uniqpay_balance_check", next ? "1" : "0");
     try {
-      const saved = await fetch(`${DESK}/handset/balance-check`, {
+      const saved = await deskFetch(`${DESK}/handset/balance-check`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ uid, on: next }),
@@ -344,7 +350,7 @@ function App() {
     if (!nextBook) return;
     setBusy(true);
     try {
-      const response = await fetch(`${DESK}/handset/balances`, {
+      const response = await deskFetch(`${DESK}/handset/balances`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ uid, service, balanceCents: cents, kind }),
@@ -372,7 +378,7 @@ function App() {
       balancing.current = true;
       try {
         const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-        const listed = await fetch(`${DESK}/handset/balances?uid=${encodeURIComponent(uid)}`, { headers });
+        const listed = await deskFetch(`${DESK}/handset/balances?uid=${encodeURIComponent(uid)}`, { headers });
         if (listed.status === 401) {
           if (!stop && epoch.current === seen) void signOut();
           return;
@@ -434,7 +440,7 @@ function App() {
     const seen = epoch.current;
     const beat = async () => {
       try {
-        const response = await fetch(`${DESK}/handset/pulse`, {
+        const response = await deskFetch(`${DESK}/handset/pulse`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: pulsePayload(uid, nameRef.current),
@@ -449,7 +455,7 @@ function App() {
           return;
         }
         if (synced) return;
-        const list = await fetch(`${DESK}/desk/handsets`, { headers: { Authorization: `Bearer ${token}` } });
+        const list = await deskFetch(`${DESK}/desk/handsets`, { headers: { Authorization: `Bearer ${token}` } });
         if (!list.ok) return;
         const rows = (await list.json()) as Handset[];
         const mine = rows.find((row) => row.uid === uid);
@@ -514,7 +520,7 @@ function App() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
     try {
-      const response = await fetch(`${DESK}/auth/login`, {
+      const response = await deskFetch(`${DESK}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "User-Agent": APP },
         body: JSON.stringify({ email: email.trim(), password, client: "handset", deviceKey: key, ...(code.trim() ? { code: code.trim() } : {}) }),
@@ -648,7 +654,7 @@ function App() {
       const chunk = pending.slice(index, index + 20);
       let done: string[] = [];
       try {
-        const response = await fetch(`${DESK}/handset/notices`, {
+        const response = await deskFetch(`${DESK}/handset/notices`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({
@@ -665,7 +671,7 @@ function App() {
           done = (data.results ?? []).filter((row) => row.ok && row.receivedKey).map((row) => row.receivedKey as string);
         } else if (response.status === 404) {
           const single = await Promise.all(chunk.map(async (row) => {
-            const one = await fetch(`${DESK}/handset/notice`, {
+            const one = await deskFetch(`${DESK}/handset/notice`, {
               method: "POST",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
               body: JSON.stringify({ uid, body: row.body, sender: row.address, receivedKey: row.key }),

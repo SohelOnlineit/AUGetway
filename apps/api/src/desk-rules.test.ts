@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { tokenDevice } from "./desk-device.ts";
-import { cookieIsSecure, deskCookieAttributes, deskSessionLifetimeOk, deskWriteAllowed, handsetMayCall, mainAdminMayUseDesk } from "./desk-rules.ts";
+import { cookieIsSecure, deskCookieAttributes, deskCookieIgnored, deskSessionLifetimeOk, deskWriteAllowed, handsetMayCall, mainAdminMayUseDesk, withoutCookie } from "./desk-rules.ts";
 
 const hour = 60 * 60;
 const year = 365 * 24 * hour;
@@ -52,6 +52,20 @@ test("a desk cookie write must come from this site", () => {
   assert.equal(deskWriteAllowed({ ...base, hasDeskCookie: false, origin: "https://evil.example" }), true);
   assert.equal(deskWriteAllowed({ method: "GET", hasDeskCookie: true, origin: "https://evil.example", host: "pay.uniqbd.com" }), true);
   assert.equal(deskWriteAllowed({ method: "POST", hasDeskCookie: true, origin: "http://127.0.0.1:3100", host: "127.0.0.1:4100", forwardedHost: "127.0.0.1:3100" }), true);
+});
+
+test("an old desk cookie on a phone write is dropped, not refused", () => {
+  const phone = { method: "POST", hasDeskCookie: true };
+  assert.equal(deskCookieIgnored(phone), true);
+  assert.equal(deskCookieIgnored({ ...phone, origin: "", referer: "  " }), true);
+  assert.equal(deskCookieIgnored({ ...phone, origin: "null" }), false);
+  assert.equal(deskCookieIgnored({ ...phone, origin: "https://evil.example" }), false);
+  assert.equal(deskCookieIgnored({ ...phone, referer: "https://pay.uniqbd.com/desk" }), false);
+  assert.equal(deskCookieIgnored({ ...phone, hasDeskCookie: false }), false);
+  assert.equal(deskCookieIgnored({ method: "GET", hasDeskCookie: true }), false);
+  assert.equal(withoutCookie("a=1; uniqpay_desk=xyz; b=2", "uniqpay_desk"), "a=1; b=2");
+  assert.equal(withoutCookie("uniqpay_desk=xyz", "uniqpay_desk"), undefined);
+  assert.equal(withoutCookie(undefined, "uniqpay_desk"), undefined);
 });
 
 test("the main admin cannot use the desk until two-factor is on", () => {

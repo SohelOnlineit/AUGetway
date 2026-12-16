@@ -7,8 +7,8 @@ import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { needsPictureBody, pictureBodyLimit, smallBodyLimit } from "./body-limit";
 import { PrismaService } from "./prisma.service";
-import { DESK_COOKIE, readCookie } from "./desk-cookie";
-import { deskWriteAllowed } from "./desk-rules";
+import { clearDeskCookie, DESK_COOKIE, readCookie } from "./desk-cookie";
+import { deskCookieIgnored, deskWriteAllowed, withoutCookie } from "./desk-rules";
 import { isLoopback, normalizeAddress } from "./limits";
 import { clientAddress } from "./rate-limit";
 import { describeRequest, pickHostHeader, runWithRequest } from "./request-context";
@@ -36,9 +36,24 @@ async function bootstrap() {
   app.use((request: Request, response: Response, next: NextFunction) => {
     const peer = normalizeAddress(request.socket.remoteAddress || "");
     const forwardedHost = peer && isLoopback(peer) ? request.header("x-forwarded-host") : "";
+    const hasDeskCookie = Boolean(readCookie(request.header("cookie"), DESK_COOKIE));
+    // The phone app sends no Origin or Referer. An old desk cookie in its jar is dropped, not refused.
+    if (deskCookieIgnored({
+      method: request.method,
+      hasDeskCookie,
+      origin: request.header("origin"),
+      referer: request.header("referer"),
+    })) {
+      const rest = withoutCookie(request.headers.cookie, DESK_COOKIE);
+      if (rest) request.headers.cookie = rest;
+      else delete request.headers.cookie;
+      clearDeskCookie(response, request);
+      next();
+      return;
+    }
     if (deskWriteAllowed({
       method: request.method,
-      hasDeskCookie: Boolean(readCookie(request.header("cookie"), DESK_COOKIE)),
+      hasDeskCookie,
       origin: request.header("origin"),
       referer: request.header("referer"),
       host: request.header("host"),
