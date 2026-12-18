@@ -3071,6 +3071,8 @@ html[data-theme="light"] .txn-card { background: var(--card); }
   .ck-mhead h2 { color: #f8fafc; }
   .ck-mhead .theme-toggle { grid-area: mode; justify-self: end; width: 34px; height: 34px; }
   .ck-card:has(.ck-mhead) .ck-tools { display: none; }
+  .ck-mhead .ck-shop-brand { justify-content: center; }
+  .ck-mhead .ck-shop-brand .ck-site-logo { object-position: center; }
   html[data-theme="light"] .ck-mhead {
     border-color: #d8bf78;
     background: linear-gradient(100deg, #fbf3da 0%, #fdf9ec 52%, #ffffff 100%);
