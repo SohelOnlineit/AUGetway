@@ -33,21 +33,14 @@ const SHOP_CHATS = [
   { domain: "amarpin.com", name: "AmarPin", chat: "https://amarpin.com/chat" },
 ];
 
-/** The live chat of the shop the customer came from, read from the order's return addresses. */
-function shopChat(urls: Array<string | null | undefined>) {
-  const here = typeof window === "undefined" ? "" : window.location.hostname;
-  for (const url of urls) {
-    let host = "";
-    try {
-      host = new URL(url ?? "").hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (!host || host === here) continue; // a return to this gateway is not a shop
-    const shop = SHOP_CHATS.find((row) => host === row.domain || host.endsWith(`.${row.domain}`));
-    if (shop) return shop;
-  }
-  return null;
+/**
+ * The live chat of the shop the customer came from. The shops share one backend, so the order's return address is
+ * the same for both and cannot tell them apart; but each shop sends its customers to its own pay site
+ * (pay.uniqbd.com or pay.amarpin.com), so the address of this page does.
+ */
+function shopChat(pageHost: string) {
+  const host = pageHost.toLowerCase();
+  return SHOP_CHATS.find((row) => host === row.domain || host.endsWith(`.${row.domain}`)) ?? null;
 }
 
 function moneyText(value: string) {
@@ -681,7 +674,7 @@ export default function PayPage() {
             <p>{text(lang, "The transaction ID you entered is not correct. Please enter the correct transaction ID, or contact our support for help.", "আপনার দেওয়া ট্রানজেকশন আইডিটি সঠিক নয়। অনুগ্রহ করে সঠিক ট্রানজেকশন আইডি দিন অথবা সহায়তার জন্য আমাদের সাপোর্টে যোগাযোগ করুন।")}</p>
             <div className="ck-warn-actions">
               {(() => {
-                const shop = shopChat([card?.successUrl, card?.cancelUrl]);
+                const shop = shopChat(window.location.hostname);
                 if (!shop) return null;
                 return (
                   <a className="ck-pay ck-warn-chat" href={shop.chat} target="_blank" rel="noopener noreferrer">
