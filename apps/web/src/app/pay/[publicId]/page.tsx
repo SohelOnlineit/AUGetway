@@ -655,7 +655,7 @@ export default function PayPage() {
               </span>
             </div>
             <h2 id="ck-check-title">{text(lang, "Check the transaction ID", "ট্রানজেকশন আইডি চেক করুন")}</h2>
-            <p>{text(lang, "It was not verified this time. Check the transaction ID and be sure, then submit it again.", "এবার যাচাই হয়নি। ট্রানজেকশন আইডি চেক করে নিশ্চিত হয়ে আবার দিন।")}</p>
+            <p>{text(lang, "The transaction ID you entered is not correct. Please enter the correct ID, or contact our support for help.", "আপনার দেওয়া ট্রানজেকশন আইডিটি সঠিক নয়। অনুগ্রহ করে সঠিক আইডি দিন অথবা সহায়তার জন্য আমাদের সাপোর্টে যোগাযোগ করুন।")}</p>
             <button type="button" className="ck-pay on" onClick={() => setCheckWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
           </div>
         </div>
