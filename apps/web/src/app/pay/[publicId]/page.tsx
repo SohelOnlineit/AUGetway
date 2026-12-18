@@ -639,6 +639,9 @@ export default function PayPage() {
       {trxWarn ? (
         <div className="ck-warn" role="alertdialog" aria-modal="true" aria-labelledby="ck-warn-title">
           <div className="ck-warn-card">
+            <button type="button" className="ck-warn-close" aria-label={text(lang, "Close", "বন্ধ করুন")} onClick={() => setTrxWarn(false)}>
+              <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
             <div className="ck-warn-ico" aria-hidden="true">
               <i />
               <i />
@@ -659,6 +662,9 @@ export default function PayPage() {
       {checkWarn ? (
         <div className="ck-warn" role="alertdialog" aria-modal="true" aria-labelledby="ck-check-title">
           <div className="ck-warn-card">
+            <button type="button" className="ck-warn-close" aria-label={text(lang, "Close", "বন্ধ করুন")} onClick={() => setCheckWarn(false)}>
+              <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
             <div className="ck-warn-ico" aria-hidden="true">
               <i />
               <i />
