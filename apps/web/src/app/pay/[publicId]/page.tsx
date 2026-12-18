@@ -375,10 +375,10 @@ export default function PayPage() {
         .ck-order.ck-trx-row>strong{grid-area:num;color:#f6d36b;font-size:28px;font-weight:750;line-height:1.05;letter-spacing:-.03em;word-break:break-all}
         .ck-order .ck-icon-btn{color:#e8c56a}
         .ck-order-tools{grid-area:tools;display:flex;align-items:center;gap:4px}
-        .ck-mhead .ck-order.ck-trx-row{grid-area:trx;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"label num tools";column-gap:6px;padding:8px 10px;border-radius:12px;border:0;background:rgba(226,197,106,.12);box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32)}
+        .ck-mhead .ck-order.ck-trx-row{grid-area:trx;display:flex;justify-content:center;gap:6px;padding:8px 10px;border-radius:12px;border:0;background:rgba(226,197,106,.12);box-shadow:inset 0 0 0 .5px rgba(226,197,106,.32)}
         .ck-mhead .ck-order-label{white-space:nowrap;font-size:13px}
         .ck-mhead .ck-order-label,.ck-mhead .ck-order .ck-icon-btn{color:#f3d78a}
-        .ck-mhead .ck-order.ck-trx-row>strong{color:#ffe08a;font-size:18px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+        .ck-mhead .ck-order.ck-trx-row>strong{min-width:0;color:#ffe08a;font-size:18px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
         html[data-theme="light"] .ck-order.ck-trx-row{border:0;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:inset 0 0 0 .5px rgba(184,134,11,.3);color:#8a6508}
         html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
         html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
