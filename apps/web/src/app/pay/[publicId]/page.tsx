@@ -27,6 +27,29 @@ function returnHref(url: string, invoiceId: string, paid = false) {
   return parsed.toString();
 }
 
+/** Shops whose own live chat the "wrong transaction ID" box can open. Both sites keep it at /chat (sign-in first). */
+const SHOP_CHATS = [
+  { domain: "uniqbd.com", name: "UniQbd", chat: "https://uniqbd.com/chat" },
+  { domain: "amarpin.com", name: "AmarPin", chat: "https://amarpin.com/chat" },
+];
+
+/** The live chat of the shop the customer came from, read from the order's return addresses. */
+function shopChat(urls: Array<string | null | undefined>) {
+  const here = typeof window === "undefined" ? "" : window.location.hostname;
+  for (const url of urls) {
+    let host = "";
+    try {
+      host = new URL(url ?? "").hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    if (!host || host === here) continue; // a return to this gateway is not a shop
+    const shop = SHOP_CHATS.find((row) => host === row.domain || host.endsWith(`.${row.domain}`));
+    if (shop) return shop;
+  }
+  return null;
+}
+
 function moneyText(value: string) {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount.toFixed(2) : value;
@@ -656,7 +679,19 @@ export default function PayPage() {
             </div>
             <h2 id="ck-check-title">{text(lang, "Check the transaction ID.", "ট্রানজেকশন আইডি চেক করুন।")}</h2>
             <p>{text(lang, "The transaction ID you entered is not correct. Please enter the correct transaction ID, or contact our support for help.", "আপনার দেওয়া ট্রানজেকশন আইডিটি সঠিক নয়। অনুগ্রহ করে সঠিক ট্রানজেকশন আইডি দিন অথবা সহায়তার জন্য আমাদের সাপোর্টে যোগাযোগ করুন।")}</p>
-            <button type="button" className="ck-pay on" onClick={() => setCheckWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
+            <div className="ck-warn-actions">
+              {(() => {
+                const shop = shopChat([card?.successUrl, card?.cancelUrl]);
+                if (!shop) return null;
+                return (
+                  <a className="ck-pay ck-warn-chat" href={shop.chat} target="_blank" rel="noopener noreferrer">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.4-3.72A7.6 7.6 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                    {text(lang, `${shop.name} live chat`, `${shop.name} লাইভ চ্যাট`)}
+                  </a>
+                );
+              })()}
+              <button type="button" className="ck-pay on" onClick={() => setCheckWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
+            </div>
           </div>
         </div>
       ) : null}
