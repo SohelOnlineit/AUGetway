@@ -382,6 +382,9 @@ export default function PayPage() {
         html[data-theme="light"] .ck-order.ck-trx-row{border:0;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:inset 0 0 0 .5px rgba(184,134,11,.3);color:#8a6508}
         html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
         html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
+        .ck-copy.ck-copy-amt { padding-left: 64px; }
+        .ck-copy-amt > div { text-align: center; }
+        .ck-copy-amt b { margin-top: 6px; font-size: 28px; font-weight: 750; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 16px; }
         .ck-amount-one { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
@@ -503,7 +506,7 @@ export default function PayPage() {
                   {rulesOn ? <p className="ck-rules">{card.method.instructions?.trim() || text(lang, "No payment rules have been added for this gateway.", "এই গেটওয়ের জন্য এখনো কোনো পেমেন্ট নিয়ম যোগ করা হয়নি।")}</p> : null}
                 </div>
               ) : null}
-              <div className="ck-copy">
+              <div className="ck-copy ck-copy-amt">
                 <div>
                   <small>{text(lang, "Send exactly", "টাকা পাঠানোর সঠিক পরিমাণ।")}</small>
                   <b>{priced(amount)}</b>
