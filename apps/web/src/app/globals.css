@@ -3044,6 +3044,17 @@ html[data-theme="light"] .txn-card { background: var(--card); }
   .ck-mhead h2 { color: #f8fafc; }
   .ck-mhead .theme-toggle { grid-area: mode; justify-self: end; width: 34px; height: 34px; }
   .ck-card:has(.ck-mhead) .ck-tools { display: none; }
+  html[data-theme="light"] .ck-mhead {
+    border-color: #d8bf78;
+    background: linear-gradient(100deg, #fbf3da 0%, #fdf9ec 52%, #ffffff 100%);
+    color: #1f2937;
+  }
+  html[data-theme="light"] .ck-mhead .ck-cart,
+  html[data-theme="light"] .ck-mhead .theme-toggle { color: #3f3517; border-color: #c9a44a; }
+  html[data-theme="light"] .ck-mhead .ck-word,
+  html[data-theme="light"] .ck-mhead .ck-trx-row:not(.ck-order) strong,
+  html[data-theme="light"] .ck-mhead h2 { color: #111827; }
+  html[data-theme="light"] .ck-mhead .ck-trx-row:not(.ck-order) { color: #6b5a2a; }
   .ck-pay-line { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; gap: 10px; }
   .ck-pay-line .ck-expiry,
   .ck-pay-line .ck-lang-line {
