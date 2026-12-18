@@ -132,6 +132,17 @@ export default function PayPage() {
   const [pending, setPending] = useState(false);
   const [watchUntil, setWatchUntil] = useState(0);
   const missText = useRef("");
+  const refInput = useRef<HTMLInputElement>(null);
+  /** Close the "check the transaction ID" box and put the cursor back in the ID field, ready to type the right one. */
+  function closeCheckWarn() {
+    setCheckWarn(false);
+    requestAnimationFrame(() => {
+      const input = refInput.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    });
+  }
   const [now, setNow] = useState(0);
   const [lang, setLang] = useState<Lang>("bn");
   const langChosen = useRef(false);
@@ -535,7 +546,7 @@ export default function PayPage() {
               </div>
               <label className="ck-field">
                 <span>{text(lang, "Enter Transaction ID *", "ট্রানজেকশন আইডি লিখুন *")}</span>
-                <input className="ck-ref" name="providerRef" required minLength={8} maxLength={180} autoComplete="off" placeholder="8N70O2M4RB" />
+                <input ref={refInput} className="ck-ref" name="providerRef" required minLength={8} maxLength={180} autoComplete="off" placeholder="8N70O2M4RB" />
               </label>
               {card.method.askPayerNumber !== false ? (
                 <label className="ck-field">
@@ -662,7 +673,7 @@ export default function PayPage() {
       {checkWarn ? (
         <div className="ck-warn" role="alertdialog" aria-modal="true" aria-labelledby="ck-check-title">
           <div className="ck-warn-card">
-            <button type="button" className="ck-warn-close" aria-label={text(lang, "Close", "বন্ধ করুন")} onClick={() => setCheckWarn(false)}>
+            <button type="button" className="ck-warn-close" aria-label={text(lang, "Close", "বন্ধ করুন")} onClick={closeCheckWarn}>
               <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
             <div className="ck-warn-ico" aria-hidden="true">
@@ -689,7 +700,7 @@ export default function PayPage() {
                   </a>
                 );
               })()}
-              <button type="button" className="ck-pay on" onClick={() => setCheckWarn(false)}>{text(lang, "OK", "ঠিক আছে")}</button>
+              <button type="button" className="ck-pay on" onClick={closeCheckWarn}>{text(lang, "OK", "ঠিক আছে")}</button>
             </div>
           </div>
         </div>
