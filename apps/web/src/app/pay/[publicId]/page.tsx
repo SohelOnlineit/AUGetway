@@ -391,8 +391,10 @@ export default function PayPage() {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
           .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; font-size: 18px; line-height: 1.3; }
-          .ck-amount-one > strong { font-size: 36px; }
-          .ck-amount-one > strong span { font-size: 18px; }
+          .ck-amount-one { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
+          .ck-amount-one > span { min-width: 0; font-size: 13px; letter-spacing: 0.02em; }
+          .ck-amount-one > strong { flex: none; gap: 6px; font-size: 28px; white-space: nowrap; }
+          .ck-amount-one > strong span { font-size: 15px; }
         }
       `}</style>
       <section className="ck-card">
