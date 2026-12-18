@@ -393,6 +393,7 @@ export default function PayPage() {
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
+          .ck-card:has(.ck-mhead) .ck-side:not(:has(.ck-amount)) { display: none; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
           .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; font-size: 18px; line-height: 1.3; }
           .ck-amount-one { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
@@ -421,13 +422,18 @@ export default function PayPage() {
               {expiryPill("side")}
             </div>
 
-            <div className="ck-amount">
-              <div className="ck-amount-one">
-                <span>{text(lang, "Payable amount.", "পরিশোধযোগ্য পরিমাণ।")}</span>
-                <strong>{symbol ? priced(amount) : <>{amount} <span>{currency}</span></>}</strong>
+            {!onVerify || card?.site?.checkoutNote ? (
+              <div className="ck-amount">
+                {/* Step 2 already shows the amount in the "send exactly" box. */}
+                {!onVerify ? (
+                  <div className="ck-amount-one">
+                    <span>{text(lang, "Payable amount.", "পরিশোধযোগ্য পরিমাণ।")}</span>
+                    <strong>{symbol ? priced(amount) : <>{amount} <span>{currency}</span></>}</strong>
+                  </div>
+                ) : null}
+                {card?.site?.checkoutNote ? <p className="ck-site-note">{card.site.checkoutNote}</p> : null}
               </div>
-              {card?.site?.checkoutNote ? <p className="ck-site-note">{card.site.checkoutNote}</p> : null}
-            </div>
+            ) : null}
           </div>
           <div className="ck-tools">
           {langButton()}
