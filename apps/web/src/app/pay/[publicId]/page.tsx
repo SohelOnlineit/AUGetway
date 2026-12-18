@@ -27,9 +27,19 @@ function returnHref(url: string, invoiceId: string, paid = false) {
   return parsed.toString();
 }
 
-/** Shops whose own live chat the "wrong transaction ID" box can open. Both sites keep it at /chat (sign-in first). */
-const SHOP_CHATS = [
-  { domain: "uniqbd.com", name: "UniQbd", chat: "https://uniqbd.com/chat" },
+type Shop = { domain: string; name: string; chat: string; logo?: { dark: string; light: string } };
+
+/**
+ * Shops that send customers here. Each has its own live chat (at /chat, sign-in first) for the "wrong transaction ID"
+ * box, and may have its own logo for the checkout header: one made for dark mode and one for light mode.
+ */
+const SHOP_CHATS: Shop[] = [
+  {
+    domain: "uniqbd.com",
+    name: "UniQbd",
+    chat: "https://uniqbd.com/chat",
+    logo: { dark: "/shops/uniqbd-logo-dark-mode.webp", light: "/shops/uniqbd-logo-light-mode.webp" },
+  },
   { domain: "amarpin.com", name: "AmarPin", chat: "https://amarpin.com/chat" },
 ];
 
@@ -38,7 +48,7 @@ const SHOP_CHATS = [
  * the same for both and cannot tell them apart; but each shop sends its customers to its own pay site
  * (pay.uniqbd.com or pay.amarpin.com), so the address of this page does.
  */
-function shopChat(pageHost: string) {
+function shopChat(pageHost: string): Shop | null {
   const host = pageHost.toLowerCase();
   return SHOP_CHATS.find((row) => host === row.domain || host.endsWith(`.${row.domain}`)) ?? null;
 }
@@ -133,6 +143,9 @@ export default function PayPage() {
   const [watchUntil, setWatchUntil] = useState(0);
   const missText = useRef("");
   const refInput = useRef<HTMLInputElement>(null);
+  // The shop the customer came from, by this page's address. Read after load so the server render matches.
+  const [shop, setShop] = useState<Shop | null>(null);
+  useEffect(() => setShop(shopChat(window.location.hostname)), []);
   /** Close the "check the transaction ID" box and put the cursor back in the ID field, ready to type the right one. */
   function closeCheckWarn() {
     setCheckWarn(false);
@@ -338,6 +351,15 @@ export default function PayPage() {
     return <button type="button" className="ck-cart" onClick={() => window.history.back()} aria-label={cartLabel}>{mark}{label}</button>;
   }
   function brandMark() {
+    if (shop?.logo) {
+      // The shop's own logo; the CSS shows the dark-mode or light-mode one to match the theme.
+      return (
+        <div className="ck-brand ck-shop-brand" aria-label={shop.name}>
+          <img className="ck-site-logo ck-logo-for-dark" src={shop.logo.dark} alt={shop.name} />
+          <img className="ck-site-logo ck-logo-for-light" src={shop.logo.light} alt="" aria-hidden="true" />
+        </div>
+      );
+    }
     return (
       <div className="ck-brand" aria-label={card?.site?.brandName || "AU-Getway"}>
         {card?.site?.brandLogo
@@ -690,16 +712,12 @@ export default function PayPage() {
             <h2 id="ck-check-title">{text(lang, "Check the transaction ID.", "ট্রানজেকশন আইডি চেক করুন।")}</h2>
             <p>{text(lang, "The transaction ID you entered is not correct. Please enter the correct transaction ID, or contact our support for help.", "আপনার দেওয়া ট্রানজেকশন আইডিটি সঠিক নয়। অনুগ্রহ করে সঠিক ট্রানজেকশন আইডি দিন অথবা সহায়তার জন্য আমাদের সাপোর্টে যোগাযোগ করুন।")}</p>
             <div className="ck-warn-actions">
-              {(() => {
-                const shop = shopChat(window.location.hostname);
-                if (!shop) return null;
-                return (
-                  <a className="ck-pay ck-warn-chat" href={shop.chat} target="_blank" rel="noopener noreferrer">
-                    <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.4-3.72A7.6 7.6 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-                    {text(lang, `${shop.name} live chat`, `${shop.name} লাইভ চ্যাট`)}
-                  </a>
-                );
-              })()}
+              {shop ? (
+                <a className="ck-pay ck-warn-chat" href={shop.chat} target="_blank" rel="noopener noreferrer">
+                  <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.4-3.72A7.6 7.6 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                  {text(lang, `${shop.name} live chat`, `${shop.name} লাইভ চ্যাট`)}
+                </a>
+              ) : null}
               <button type="button" className="ck-pay on" onClick={closeCheckWarn}>{text(lang, "OK", "ঠিক আছে")}</button>
             </div>
           </div>
