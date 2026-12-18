@@ -389,6 +389,7 @@ export default function PayPage() {
         .ck-amount-one > strong span { color: var(--brand); font-size: 20px; font-weight: 650; letter-spacing: 0; }
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
+          .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
           .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; font-size: 18px; line-height: 1.3; }
           .ck-amount-one { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
@@ -405,7 +406,7 @@ export default function PayPage() {
             <span className="ck-step">{onVerify ? text(lang, "Step 2 of 2", "ধাপ ২ / ২") : text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
             {trxRow()}
             <ThemeToggle />
-            <h2 className={onVerify ? "ck-mhead-pay" : undefined}>{onVerify ? card?.method?.label : text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
+            {onVerify ? <h2 className="ck-mhead-pay">{card?.method?.label}</h2> : null}
           </header>
         ) : null}
         <aside className="ck-side">
@@ -438,7 +439,6 @@ export default function PayPage() {
             <div className="ck-picker">
               <header>
                 {cartButton()}
-                <h2>{text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
                 <span className="ck-step">{text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
               </header>
               {showMethodTabs ? <div className="ck-tabs">
