@@ -382,9 +382,6 @@ export default function PayPage() {
         html[data-theme="light"] .ck-order.ck-trx-row{border:0;background:linear-gradient(180deg,rgba(184,134,11,.16),rgba(184,134,11,.06));box-shadow:inset 0 0 0 .5px rgba(184,134,11,.3);color:#8a6508}
         html[data-theme="light"] .ck-order-label,html[data-theme="light"] .ck-order .ck-icon-btn{color:#8a6508}
         html[data-theme="light"] .ck-order.ck-trx-row>strong{color:#7a5a06}
-        .ck-copy.ck-copy-amt { padding-left: 64px; }
-        .ck-copy-amt > div { text-align: center; }
-        .ck-copy-amt b { margin-top: 6px; font-size: 28px; font-weight: 750; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
         .ck-trx .ck-expiry.ck-expiry-side { width: 100%; box-sizing: border-box; justify-content: center; border-radius: 16px; }
         .ck-amount-one { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; text-align: center; }
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
@@ -396,6 +393,9 @@ export default function PayPage() {
           /* Phone, step 2: the "send exactly" box already shows the amount. */
           .ck-card:has(.ck-verify) .ck-amount-one { display: none; }
           .ck-card:has(.ck-mhead):has(.ck-verify) .ck-side:not(:has(.ck-site-note)) { display: none; }
+          .ck-copy.ck-copy-amt { padding-left: 64px; }
+          .ck-copy-amt > div { text-align: center; }
+          .ck-copy-amt b { margin-top: 6px; font-size: 28px; font-weight: 750; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
           .ck-mhead h2 { justify-self: start; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; }
           .ck-mhead h2.ck-mhead-pay { justify-self: center; text-align: center; width: 100%; font-size: 18px; line-height: 1.3; }
           .ck-amount-one { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
@@ -445,6 +445,7 @@ export default function PayPage() {
             <div className="ck-picker">
               <header>
                 {cartButton()}
+                <h2>{text(lang, "Choose your preferred payment method.", "আপনার পছন্দের পেমেন্ট পদ্ধতি বেছে নিন।")}</h2>
                 <span className="ck-step">{text(lang, "Step 1 of 2", "ধাপ ১ / ২")}</span>
               </header>
               {showMethodTabs ? <div className="ck-tabs">
