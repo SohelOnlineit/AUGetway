@@ -40,7 +40,12 @@ const SHOP_CHATS: Shop[] = [
     chat: "https://uniqbd.com/chat",
     logo: { dark: "/shops/uniqbd-logo-dark-mode.webp", light: "/shops/uniqbd-logo-light-mode.webp" },
   },
-  { domain: "amarpin.com", name: "AmarPin", chat: "https://amarpin.com/chat" },
+  {
+    domain: "amarpin.com",
+    name: "AmarPin",
+    chat: "https://amarpin.com/chat",
+    logo: { dark: "/shops/amarpin-logo-dark-mode.webp", light: "/shops/amarpin-logo-light-mode.webp" },
+  },
 ];
 
 /**
