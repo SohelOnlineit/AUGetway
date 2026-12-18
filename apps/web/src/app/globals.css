@@ -3000,6 +3000,8 @@ html[data-theme="light"] .txn-card { background: var(--card); }
   .ck-card:has(.ck-mhead) .ck-picker > header:not(.ck-mhead),
   .ck-card:has(.ck-mhead) .ck-verify-top,
   .ck-card:has(.ck-mhead) .ck-cart-row { display: none; }
+  .ck-card:has(.ck-mhead) .ck-main { padding-top: 12px; }
+  .ck-card:has(.ck-mhead) .ck-picker > header:not(.ck-mhead) + .ck-grid { margin-top: 0; }
   .ck-mhead {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
