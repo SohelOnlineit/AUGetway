@@ -20,7 +20,8 @@ function contentSecurityPolicy(nonce: string) {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self' https://challenges.cloudflare.com${dev ? " ws: wss:" : ""}`,
-    "frame-src https://challenges.cloudflare.com",
+    // youtube-nocookie: the "how to pay" video plays in a popup on the checkout.
+    "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",

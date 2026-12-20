@@ -117,6 +117,8 @@ type PayTutorial = {
   key: string;
   en: string;
   bn: string;
+  /** The YouTube video id. It plays in a popup on the page; the link opens it on YouTube. */
+  video: string;
   url: string;
   /** Written steps behind the "i" button: a title, then [English, Bangla] per step. {site} is the shop's website. */
   stepsTitle: { en: string; bn: string };
@@ -128,6 +130,7 @@ const PAY_TUTORIALS: PayTutorial[] = [
     key: "bkash",
     en: "bKash",
     bn: "বিকাশ",
+    video: "-2hXV4V_kVw",
     url: "https://www.youtube.com/shorts/-2hXV4V_kVw",
     stepsTitle: { en: "How to pay with the bKash app", bn: "bKash অ্যাপের মাধ্যমে পেমেন্ট করার নিয়ম" },
     steps: [
@@ -216,6 +219,7 @@ export default function PayPage() {
   const [copied, setCopied] = useState("");
   const [rulesOn, setRulesOn] = useState(false);
   const [stepsOn, setStepsOn] = useState(false);
+  const [videoOn, setVideoOn] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -243,7 +247,18 @@ export default function PayPage() {
   useEffect(() => {
     setRulesOn(false);
     setStepsOn(false);
+    setVideoOn(false);
   }, [card?.method?.id]);
+
+  // Escape closes the video popup.
+  useEffect(() => {
+    if (!videoOn) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setVideoOn(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [videoOn]);
 
   useEffect(() => {
     if (!card?.site || chromeApplied.current) return;
@@ -503,6 +518,16 @@ export default function PayPage() {
         .ck-howto-steps > b { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 700; }
         .ck-howto-steps ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
         .ck-howto-steps li::marker { color: var(--ck-mint); font-weight: 700; }
+        /* Video popup: the short plays here, upright (9:16), as tall as the screen allows. */
+        .ck-video { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(2, 10, 14, 0.8); backdrop-filter: blur(8px); }
+        .ck-video-card { width: min(380px, 100%, calc((100vh - 170px) * 0.5625 + 24px)); width: min(380px, 100%, calc((100dvh - 170px) * 0.5625 + 24px)); display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--fg); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4); animation: ck-warn-in 0.3s cubic-bezier(0.2, 0.9, 0.2, 1); }
+        .ck-video-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .ck-video-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
+        .ck-video-close.ck-warn-close { position: static; flex: none; }
+        .ck-video-frame { width: 100%; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; background: #000; }
+        .ck-video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+        .ck-video-out { align-self: center; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+        .ck-video-out:hover { color: var(--fg); }
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
@@ -639,7 +664,7 @@ export default function PayPage() {
                     <button type="button" className={stepsOn ? "ck-info on" : "ck-info"} aria-expanded={stepsOn} aria-label={text(lang, tutorial.stepsTitle.en, tutorial.stepsTitle.bn)} onClick={() => setStepsOn((open) => !open)}>
                       i
                     </button>
-                    <a className="ck-howto-link" href={tutorial.url} target="_blank" rel="noopener noreferrer">
+                    <a className="ck-howto-link" href={tutorial.url} target="_blank" rel="noopener noreferrer" onClick={(event) => { event.preventDefault(); setVideoOn(true); }}>
                       <YouTubeMark />
                       <span>{text(lang, `How to pay with ${tutorial.en}? Watch the video`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন? ভিডিও দেখুন`)}</span>
                       <svg className="ck-howto-go" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 4h6v6m0-6L10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
@@ -757,6 +782,29 @@ export default function PayPage() {
             </div>
             <h2 id="ck-watch-title">{text(lang, `Checking ${card?.method?.label ?? "payment"}`, `${card?.method?.label ?? "পেমেন্ট"} যাচাই হচ্ছে`)}</h2>
             <p>{text(lang, "If it is verified before 30 seconds, this closes and the payment is shown as successful.", "৩০ সেকেন্ডের আগে যাচাই হলে এটা বন্ধ হয়ে পেমেন্ট সফল দেখাবে।")}</p>
+          </div>
+        </div>
+      ) : null}
+      {videoOn && tutorial ? (
+        <div className="ck-video" role="dialog" aria-modal="true" aria-labelledby="ck-video-title" onClick={(event) => { if (event.target === event.currentTarget) setVideoOn(false); }}>
+          <div className="ck-video-card">
+            <div className="ck-video-head">
+              <YouTubeMark />
+              <h2 id="ck-video-title">{text(lang, `How to pay with ${tutorial.en}`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন`)}</h2>
+              <button type="button" className="ck-warn-close ck-video-close" aria-label={text(lang, "Close", "বন্ধ করুন")} onClick={() => setVideoOn(false)}>
+                <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
+            <div className="ck-video-frame">
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${tutorial.video}?autoplay=1&rel=0&playsinline=1`}
+                title={text(lang, `How to pay with ${tutorial.en}`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন`)}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            </div>
+            <a className="ck-video-out" href={tutorial.url} target="_blank" rel="noopener noreferrer">{text(lang, "Not playing? Open it on YouTube", "ভিডিও চলছে না? YouTube-এ দেখুন")}</a>
           </div>
         </div>
       ) : null}
