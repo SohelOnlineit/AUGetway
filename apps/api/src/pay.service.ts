@@ -18,8 +18,6 @@ import { TwoFactorService } from "./two-factor.service";
 import { manualPaidMode } from "./manual-paid";
 import { currentRequest } from "./request-context";
 import { DESK_TOKEN_SECONDS } from "./desk-cookie";
-import { phoneKeyPresented } from "./desk-device";
-import { newPhoneKey, phoneKeyHashes, storedPhoneKeyHash } from "./phone-key";
 import { webhookHeaders } from "./webhook-sign";
 import { attemptsLeft, portalLookAllowed, unmatchedAttempt } from "./proof-attempt";
 import { acceptInboundSms, bodyHasRef, isCreditMessage, isDebitMessage, isOtpMessage, isPaymentSender, methodSmsOn, methodVerifyKey, normalizeTrxRef, readBalanceTaka, readPaidAmount, readTrxId, senderFitsMethod, walletService } from "./payment-sms";
@@ -595,22 +593,12 @@ export class PayService implements OnModuleInit {
     }
   }
 
-  async login(email: string, password: string, client: "desk" | "handset" = "desk", address = "", code?: string, deviceKey?: string) {
+  async login(email: string, password: string, client: "desk" | "handset" = "desk", address = "", code?: string, phoneUid?: string) {
     const normalized = email.trim().toLowerCase();
     assertLoginOpen(normalized, address);
-    const phone = client === "handset" && phoneKeyPresented(deviceKey);
-    // A random string is not enough to skip the password check's bot wall. The key must already be on a handset.
-    const handset = phone
-      ? await this.prisma.handset.findFirst({ where: { loginSecretHash: { in: phoneKeyHashes(deviceKey ?? "") } } })
-      : null;
-    if (client === "handset" && !handset?.loginSecretHash) {
-      noteLoginFailure(normalized, address);
-      throw new UnauthorizedException("This phone key is not registered on the desk.");
-    }
     const user = await this.prisma.deskUser.findUnique({ where: { email: normalized } });
     const matches = await bcrypt.compare(password, user?.passwordHash ?? paddingHash);
-    const ownsPhone = !handset || (user ? (user.deskId ?? user.id) === handset.ownerId : false);
-    if (!user || !matches || !ownsPhone) {
+    if (!user || !matches) {
       noteLoginFailure(normalized, address);
       throw new UnauthorizedException("Email or password is wrong");
     }
@@ -623,12 +611,18 @@ export class PayService implements OnModuleInit {
       throw new UnauthorizedException("That code is wrong or was already used. Wait for the next code and try again.");
     }
     clearLoginFailure(normalized, address);
-    if (handset) {
-      // The password and this phone's key were just proved, so this sign-in replaces the phone's old one.
-      // Before, the old token's fingerprint stayed on the phone: the new token got a 401 on its first
-      // call and the app signed itself straight out, every time it signed in again.
-      await this.prisma.handset.update({ where: { id: handset.id }, data: { tokenHash: phoneSignInMarker(Date.now()) } });
-      return this.session(user, "handset", handset.id);
+    if (client === "handset") {
+      // The password was just proved, so this sign-in replaces the old one of the phone with this device ID
+      // on this desk. Without that the old token's fingerprint stays on the phone: the new token gets a 401 on
+      // its first call and the app signs itself straight out, every time it signs in again.
+      const uid = phoneUid?.trim();
+      if (uid) {
+        await this.prisma.handset.updateMany({
+          where: { uid, ownerId: user.deskId ?? user.id },
+          data: { tokenHash: phoneSignInMarker(Date.now()) },
+        });
+      }
+      return this.session(user, "handset");
     }
     return this.session(user, "desk");
   }
@@ -2563,51 +2557,7 @@ export class PayService implements OnModuleInit {
     return true;
   }
 
-  async pairHandset(ownerId: string) {
-    const secret = newPhoneKey();
-    const handset = await this.prisma.handset.create({
-      data: {
-        ownerId,
-        uid: `pair:${randomBytes(9).toString("hex")}`,
-        label: "New phone",
-        loginSecretHash: storedPhoneKeyHash(secret),
-      },
-    });
-    return { id: handset.id, secret };
-  }
-
-  async pulse(userId: string, input: { uid: string; label?: string; model?: string; battery?: number }, pairedId?: string) {
-    if (pairedId) {
-      const paired = await this.prisma.handset.findFirst({ where: { id: pairedId, ownerId: userId } });
-      if (paired?.uid.startsWith("pair:")) {
-        const taken = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
-        if (taken && taken.id !== paired.id) {
-          if (taken.ownerId !== userId) throw new ForbiddenException("This device is already registered");
-          const savedHash = paired.loginSecretHash;
-          await this.prisma.handset.delete({ where: { id: paired.id } });
-          const handset = await this.bindHandsetToken(await this.prisma.handset.update({
-            where: { id: taken.id },
-            data: { loginSecretHash: savedHash, model: input.model, battery: input.battery, lastSeenAt: new Date() },
-          }));
-          return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
-        }
-        try {
-          const handset = await this.bindHandsetToken(await this.prisma.handset.update({
-            where: { id: paired.id },
-            data: {
-              uid: input.uid,
-              model: input.model,
-              battery: input.battery,
-              lastSeenAt: new Date(),
-              ...(input.label?.trim() ? { label: input.label.trim() } : {}),
-            },
-          }));
-          return { id: handset.id, label: handset.label, simSlot: handset.simSlot, lastSeenAt: handset.lastSeenAt };
-        } catch (error) {
-          if (!(error && typeof error === "object" && "code" in error && error.code === "P2002")) throw error;
-        }
-      }
-    }
+  async pulse(userId: string, input: { uid: string; label?: string; model?: string; battery?: number }) {
     const existing = await this.prisma.handset.findUnique({ where: { uid: input.uid } });
     if (existing) {
       if (existing.ownerId !== userId) throw new ForbiddenException("This device is already registered");
@@ -3352,7 +3302,7 @@ export class PayService implements OnModuleInit {
     if (!user || user.deskId) throw new ForbiddenException("Only the main admin can open accounts");
   }
 
-  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string; sessionEpoch?: number }, device: "desk" | "handset" = "desk", handsetId?: string) {
+  private session(user: { id: string; email: string; name: string; deskId: string | null; passwordHash: string; sessionEpoch?: number }, device: "desk" | "handset" = "desk") {
     const accessToken = this.jwt.sign({
       sub: user.deskId ?? user.id,
       email: user.email,
@@ -3361,7 +3311,6 @@ export class PayService implements OnModuleInit {
       epoch: user.sessionEpoch ?? 0,
       // The website token must not be able to call the phone routes. See tokenDevice.
       device,
-      ...(handsetId ? { hid: handsetId } : {}),
       // A phone stays signed in for 10 years. It is still signed out by a password change, by
       // "sign out" for that phone on the desk, or by signing that phone in again.
     }, { expiresIn: device === "handset" ? "3650d" : DESK_TOKEN_SECONDS });

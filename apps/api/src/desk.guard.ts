@@ -8,7 +8,7 @@ import { tokenDevice } from "./desk-device";
 import { currentRequest } from "./request-context";
 import { sessionStamp } from "./session";
 
-export type DeskSession = { sub: string; email: string; actor?: string; stamp?: string; epoch?: number; device: "desk" | "handset"; hid?: string };
+export type DeskSession = { sub: string; email: string; actor?: string; stamp?: string; epoch?: number; device: "desk" | "handset" };
 
 @Injectable()
 export class DeskGuard implements CanActivate {
@@ -60,8 +60,7 @@ export class DeskGuard implements CanActivate {
           info.handsetIssuedAt = payload.iat ?? 0;
         }
       }
-      const hid = device === "handset" && typeof payload.hid === "string" ? payload.hid : undefined;
-      request.desk = { sub: deskId, email: payload.email, actor: user.id, stamp: payload.stamp, epoch: user.sessionEpoch, device, hid };
+      request.desk = { sub: deskId, email: payload.email, actor: user.id, stamp: payload.stamp, epoch: user.sessionEpoch, device };
       return true;
     } catch (error) {
       // The two-factor lock is a 403. Turning it into 401 makes the website sign the person out,

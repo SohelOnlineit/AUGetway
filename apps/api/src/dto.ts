@@ -45,9 +45,16 @@ export class LoginDto {
   code?: string;
 
   /**
-   * Desk-issued phone key. Present only on the Android app.
-   * A matching key is what skips Turnstile. A User-Agent does not.
+   * The phone's own device ID, the same one it sends with every heartbeat. Sent only by the Android app.
+   * With it the sign-in replaces that phone's earlier one, so the new token is not refused on its first call.
    */
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(80)
+  uid?: string;
+
+  /** The old phone key. Phone keys were removed; app 2.36 and older still send one, and it is ignored. */
   @IsOptional()
   @IsString()
   @MaxLength(80)

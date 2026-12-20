@@ -15,22 +15,9 @@ export function isPaymentApp(userAgent: string | undefined): boolean {
 }
 
 /**
- * A User-Agent never makes a request the phone. The Android app is the client that cannot show Turnstile.
- * It skips the widget only with a key the desk created. See maySkipTurnstile.
+ * A User-Agent never makes a request the phone. Only a phone sign-in token does, and the app gets one
+ * by signing in with client "handset". See the login route.
  */
 export function wantsHandset(_secFetchSite: string | undefined, _client: string | undefined, _userAgent?: string): boolean {
   return false;
-}
-
-/** A presented key is long enough to be one the desk created. Shorter text is not a key. */
-export function phoneKeyPresented(deviceKey: string | undefined): boolean {
-  return (deviceKey ?? "").trim().length >= 16;
-}
-
-/**
- * Turnstile is skipped only when the server has accepted a desk-issued phone key.
- * keyAccepted is true only after that key's hash matches a handset on this desk.
- */
-export function maySkipTurnstile(deviceKey: string | undefined, keyAccepted: boolean): boolean {
-  return phoneKeyPresented(deviceKey) && keyAccepted;
 }

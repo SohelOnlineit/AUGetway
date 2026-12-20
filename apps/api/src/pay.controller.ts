@@ -42,7 +42,6 @@ import {
 } from "./dto";
 import { PayService } from "./pay.service";
 import { PaymentSecurityService } from "./payment-security.service";
-import { phoneKeyPresented } from "./desk-device";
 import { isMainAdmin, requireHandset, requireMainAdmin } from "./main-admin";
 import { clientAddress, RateLimit } from "./rate-limit";
 import { TurnstileService } from "./turnstile.service";
@@ -68,9 +67,11 @@ export class PayController {
   @Post("auth/login")
   @RateLimit("login", 30, 900)
   async login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    // The Android app cannot show Turnstile. It skips the widget only with a key created on the desk.
-    // A User-Agent, including AU-Getway/, is not that key. A key that is not on a handset gets no session.
-    const phone = phoneKeyPresented(body.deviceKey);
+    // The Android app cannot show Turnstile, so a phone sign-in skips it. The owner removed the phone key
+    // on 2026-12-20 because typing it on the phone was too much trouble. A phone sign-in still needs the
+    // password, the two-factor code when it is on, and stays under the failed sign-in lock and this rate limit.
+    // Its token is never put in the website cookie.
+    const phone = body.client === "handset";
     if (!phone) await this.turnstile.assert(body.turnstileToken);
     const result = await this.pay.login(
       body.email,
@@ -78,7 +79,7 @@ export class PayController {
       phone ? "handset" : "desk",
       clientAddress(request),
       body.code,
-      phone ? body.deviceKey : undefined,
+      phone ? body.uid : undefined,
     );
     if (phone) return result;
     setDeskCookie(response, request, result.accessToken);
@@ -350,13 +351,6 @@ export class PayController {
     return this.pay.saveHandset(request.desk.sub, id, body);
   }
 
-  @Post("desk/handsets/pair")
-  @UseGuards(DeskGuard)
-  pairHandset(@Req() request: DeskRequest) {
-    requireMainAdmin(request, "payment phones");
-    return this.pay.pairHandset(request.desk.sub);
-  }
-
   @Post("desk/handsets/revoke-all")
   @UseGuards(DeskGuard)
   revokeAllHandsets(@Req() request: DeskRequest) {
@@ -514,7 +508,7 @@ export class PayController {
   @UseGuards(DeskGuard)
   pulse(@Req() request: DeskRequest, @Body() body: PulseDto) {
     requireHandset(request);
-    return this.pay.pulse(request.desk.sub, body, request.desk.hid);
+    return this.pay.pulse(request.desk.sub, body);
   }
 
   @Get("desk/portal/bkash")

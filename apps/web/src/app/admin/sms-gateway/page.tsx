@@ -44,9 +44,14 @@ function isOnline(value: string | null) {
   return Date.now() - new Date(value).getTime() < ONLINE_MS;
 }
 
-/** The line under a phone's name. A pair: ID looks like a key, so it is never shown as one. */
+/** A line the old "New phone key" button made. No phone signs in to it any more. */
+function isOldKeyLine(row: { uid: string }) {
+  return row.uid.startsWith("pair:");
+}
+
+/** The line under a phone's name. */
 function deviceMeta(row: { uid: string; model?: string | null }) {
-  if (row.uid.startsWith("pair:")) return "Waiting for the app to sign in with its phone key";
+  if (isOldKeyLine(row)) return "Made for the old phone key. Not used: delete it.";
   return row.model || `Device ID ${row.uid}`;
 }
 
@@ -65,8 +70,6 @@ export default function SmsGatewayPage() {
   const [sendsSms, setSendsSms] = useState(false);
   const [removing, setRemoving] = useState<Handset | null>(null);
   const [busy, setBusy] = useState(false);
-  const [phoneKey, setPhoneKey] = useState("");
-  const [keyCopied, setKeyCopied] = useState(false);
 
   async function signOutPhones() {
     if (busy || rows.length === 0) return;
@@ -78,33 +81,6 @@ export default function SmsGatewayPage() {
       load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not sign out the phones");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function copyPhoneKey() {
-    try {
-      await navigator.clipboard.writeText(phoneKey);
-      setKeyCopied(true);
-      window.setTimeout(() => setKeyCopied(false), 2000);
-    } catch {
-      setError("Could not copy. Select the key and copy it by hand.");
-    }
-  }
-
-  async function createPhoneKey() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    setPhoneKey("");
-    try {
-      const row = await api<{ secret: string }>("/desk/handsets/pair", { method: "POST" });
-      setKeyCopied(false);
-      setPhoneKey(row.secret);
-      load();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create a phone key");
     } finally {
       setBusy(false);
     }
@@ -248,26 +224,11 @@ export default function SmsGatewayPage() {
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Search devices" aria-label="Search" />
           </label>
-          <button type="button" disabled={busy} onClick={() => void createPhoneKey()}>New phone key</button>
           <button type="button" disabled={busy || rows.length === 0} onClick={() => void signOutPhones()}>Sign out every phone</button>
         </div>
-        {phoneKey ? (
-          <div className="dev-key" role="status">
-            <strong className="dev-key-title">Phone key</strong>
-            <div className="dev-key-row">
-              <code className="dev-key-code">{phoneKey}</code>
-              <button type="button" onClick={() => void copyPhoneKey()}>{keyCopied ? "Copied" : "Copy"}</button>
-            </div>
-            <ol className="dev-key-steps">
-              <li>Press Copy, or type the key. Case, dashes and spaces do not matter.</li>
-              <li>In the AU-Getway app, put it in the <b>Phone key</b> box.</li>
-              <li>Enter the email and password, then press Sign in.</li>
-            </ol>
-            <p className="muted">This key is shown only now. The <b>pair:…</b> line in the list below is the device&apos;s ID, not the key.</p>
-          </div>
-        ) : rows.some((row) => row.uid.startsWith("pair:")) ? (
+        {rows.some(isOldKeyLine) ? (
           <p className="muted dev-key-hint">
-            A phone is waiting to sign in. Its key was shown once and is not shown again. Lost it? Press <b>New phone key</b> for a new one, then delete the unused line.
+            Phone keys are gone. A phone now signs in to the AU-Getway app with only the email and password. A line made for the old phone key is not used: delete it.
           </p>
         ) : null}
         {error ? <p className="error dev-error">{error}</p> : null}

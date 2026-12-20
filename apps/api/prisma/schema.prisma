@@ -231,7 +231,8 @@ model Handset {
   lastSeenAt DateTime?
   /// sha256 of the phone token bound to this device, or "revoked:<unix ms>" after the desk revokes it.
   tokenHash  String        @default("")
-  /// sha256 of the desk-issued phone key. Empty until the desk creates a key. The plain key is never stored.
+  /// Not used any more. It held the hash of the desk-issued phone key, which was removed on 2026-12-20.
+  /// Kept so no column has to be dropped on the live database.
   loginSecretHash String   @default("")
   createdAt  DateTime      @default(now())
   notices    InboxNotice[]

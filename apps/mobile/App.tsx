@@ -8,7 +8,7 @@ import { DEFAULT_SENDERS, keepMessage, senderLabel, shouldUpload, type InboxRule
 import { SERVICES, emptyBooks, formatTaka, mergeRemote, normalizeBook, parseTaka, setBalance, type Books, type Service } from "./ledger";
 
 const DESK = "https://pay.uniqbd.com/api";
-const APP = "AU-Getway/2.36";
+const APP = "AU-Getway/2.37";
 
 // The app signs in with a bearer token, never a cookie. Android keeps cookies in the app's own jar,
 // and an old website cookie in it made pay.uniqbd.com refuse the sign-in. So no cookie is sent or kept.
@@ -151,7 +151,6 @@ async function allowSms() {
 function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [deviceKey, setDeviceKey] = useState("");
   // Shown only after the desk says this account also needs the code from an authenticator app.
   const [code, setCode] = useState("");
   const [needCode, setNeedCode] = useState(false);
@@ -421,9 +420,10 @@ function App() {
   }, [token, uid]);
 
   useEffect(() => {
-    Promise.all([readStore("uniqpay_token"), readStore("uniqpay_uid"), readStore("uniqpay_name"), readStore("uniqpay_device_key")]).then(
-      ([savedToken, savedUid, savedName, savedKey]) => {
-        if (savedKey) setDeviceKey(savedKey);
+    // Phone keys were removed. A key an older version saved is not needed any more.
+    void clearStore("uniqpay_device_key");
+    Promise.all([readStore("uniqpay_token"), readStore("uniqpay_uid"), readStore("uniqpay_name")]).then(
+      ([savedToken, savedUid, savedName]) => {
         if (savedName) setName(savedName);
         const nextUid = savedUid || deviceUid();
         setUid(nextUid);
@@ -510,11 +510,6 @@ function App() {
 
   async function signIn() {
     const seen = ++epoch.current;
-    const key = deviceKey.trim();
-    if (key.length < 16) {
-      setNote("Enter the phone key from the desk: Devices, then New phone key.");
-      return;
-    }
     setBusy(true);
     setNote("");
     const controller = new AbortController();
@@ -523,7 +518,8 @@ function App() {
       const response = await deskFetch(`${DESK}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "User-Agent": APP },
-        body: JSON.stringify({ email: email.trim(), password, client: "handset", deviceKey: key, ...(code.trim() ? { code: code.trim() } : {}) }),
+        // The device ID lets the desk replace this phone's earlier sign-in, so the new one is not refused.
+        body: JSON.stringify({ email: email.trim(), password, client: "handset", ...(uid ? { uid } : {}), ...(code.trim() ? { code: code.trim() } : {}) }),
         signal: controller.signal,
       });
       const data = (await response.json().catch(() => ({}))) as { accessToken?: string; message?: string | string[]; user?: { role?: string } };
@@ -542,7 +538,6 @@ function App() {
       setCode("");
       setNeedCode(false);
       await writeStore("uniqpay_token", data.accessToken);
-      await writeStore("uniqpay_device_key", key);
       await writeStore("uniqpay_name", name.trim() || "AU-Getway phone");
       if (epoch.current !== seen) return;
       setToken(data.accessToken);
@@ -1020,8 +1015,6 @@ function App() {
           <Text style={styles.hint}>This phone signs in only at pay.uniqbd.com.</Text>
           <Text style={styles.label}>Phone name</Text>
           <Field scroll={loginScroll} style={styles.input} value={name} onChangeText={setName} maxLength={80} placeholderTextColor="#94a3b8" />
-          <Text style={styles.label}>Phone key</Text>
-          <Field scroll={loginScroll} style={styles.input} value={deviceKey} onChangeText={setDeviceKey} autoCapitalize="none" autoCorrect={false} maxLength={80} placeholder="From the desk, shown once" placeholderTextColor="#94a3b8" />
           <Text style={styles.label}>Email</Text>
           <Field scroll={loginScroll} style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" placeholderTextColor="#94a3b8" />
           <Text style={styles.label}>Password</Text>
