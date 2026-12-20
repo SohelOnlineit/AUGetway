@@ -197,6 +197,7 @@ export default function PayPage() {
   const [watchUntil, setWatchUntil] = useState(0);
   const missText = useRef("");
   const refInput = useRef<HTMLInputElement>(null);
+  const numberLabel = useRef<HTMLElement>(null);
   // The shop the customer came from, by this page's address. Read after load so the server render matches.
   const [shop, setShop] = useState<Shop | null>(null);
   useEffect(() => setShop(shopChat(window.location.hostname)), []);
@@ -380,6 +381,54 @@ export default function PayPage() {
   const showPicker = !card || card.status === "open" || (card.status === "waiting" && picking);
   const onVerify = Boolean(card && !showPicker && card.method && (card.status === "waiting" || card.status === "pending"));
   const tutorial = card?.method ? payTutorial(card.method.label) : null;
+
+  // Phone: the "send to this number" line fills its box on one line, so the gap is the same on both sides and the
+  // font is as big as fits (at most 15px). Bangla uses each phone's own font, so the text is measured there.
+  useEffect(() => {
+    const label = numberLabel.current;
+    const box = label?.closest(".ck-copy");
+    if (!label || !box) return;
+    const phone = window.matchMedia("(max-width: 860px)");
+    let lastWidth = -1;
+    const fit = () => {
+      if (!phone.matches) {
+        label.style.fontSize = "";
+        lastWidth = -1;
+        return;
+      }
+      const width = label.clientWidth;
+      if (!width || width === lastWidth) return;
+      lastWidth = width;
+      label.style.fontSize = "10px";
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const natural = range.getBoundingClientRect().width;
+      if (!natural) {
+        label.style.fontSize = "";
+        return;
+      }
+      // Text does not grow exactly in step with the font, so check the result and step down until it fits.
+      let size = Math.min(15, Math.floor(((10 * width) / natural) * 100) / 100);
+      label.style.fontSize = `${size}px`;
+      while (size > 8 && range.getBoundingClientRect().width > width) {
+        size = Math.round((size - 0.05) * 100) / 100;
+        label.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(box);
+    let live = true;
+    document.fonts?.ready.then(() => {
+      if (!live) return;
+      lastWidth = -1;
+      fit();
+    });
+    return () => {
+      live = false;
+      watch.disconnect();
+    };
+  }, [lang, onVerify, card?.method?.id, card?.method?.internalLabel, card?.method?.accountNumber]);
   const amount = card ? moneyText(card.payable) : "0.00";
   const currency = card?.currency || card?.site?.currency || "BDT";
   const symbol = card?.site?.currencySymbol || "";
@@ -527,6 +576,14 @@ export default function PayPage() {
         .ck-video-out { align-self: center; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
         .ck-video-out:hover { color: var(--fg); }
         @media (max-width: 860px) {
+          /* Phone: the "send to this number" line stays on one line across the box's full width (the copy button moves
+             down beside the number). This size is a first guess; the page then measures the text and sets the exact
+             size, so the gap is the same on both sides. */
+          .ck-number .ck-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label label" "num copy"; column-gap: 12px; row-gap: 0; padding-left: 12px; padding-right: 12px; }
+          .ck-number .ck-copy > div { display: contents; }
+          .ck-number .ck-copy small { grid-area: label; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; font-size: min(13.5px, calc((100vw - 58px) / 26.5)); }
+          .ck-number .ck-copy b { grid-area: num; align-self: center; }
+          .ck-number .ck-copy .ck-copy-btn { grid-area: copy; margin: -4px 0 -6px; }
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
           /* Phone, step 2: the "send exactly" box already shows the amount. */
@@ -638,7 +695,7 @@ export default function PayPage() {
                 <div className="ck-number">
                   <div className="ck-copy">
                     <div>
-                      <small>{card.method.internalLabel?.trim() || text(lang, "Send to this number", "নিচের নাম্বারে বিকাশের পেমেন্ট অপশন থেকে পেমেন্ট করুন।")}</small>
+                      <small ref={numberLabel}>{card.method.internalLabel?.trim() || text(lang, "Send to this number", "নিচের নাম্বারে বিকাশের পেমেন্ট অপশন থেকে পেমেন্ট করুন।")}</small>
                       <b>{card.method.accountNumber}</b>
                     </div>
                     <CopyButton done={copied === "num"} onClick={() => flashCopy("num", card.method?.accountNumber ?? "")} />
