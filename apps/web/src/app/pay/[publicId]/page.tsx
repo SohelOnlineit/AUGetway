@@ -461,14 +461,14 @@ export default function PayPage() {
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
         .ck-amount-one > strong { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 42px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--fg); }
         .ck-amount-one > strong span { color: var(--brand); font-size: 20px; font-weight: 650; letter-spacing: 0; }
-        /* "How to pay" video link: phone checkout only. */
-        .ck-howto { display: none; }
+        /* "How to pay" video link, on phone and desktop. */
+        .ck-howto { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+        .ck-howto:hover { border-color: #ff4d4d; }
+        .ck-howto:active { border-color: #ff4d4d; background: rgba(255, 0, 0, 0.06); }
         .ck-howto-yt { flex: none; width: 30px; height: 21px; }
         .ck-howto > span { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
         .ck-howto-go { flex: none; color: var(--muted); }
         @media (max-width: 860px) {
-          .ck-howto { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
-          .ck-howto:active { border-color: #ff4d4d; background: rgba(255, 0, 0, 0.06); }
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
           /* Phone, step 2: the "send exactly" box already shows the amount. */
