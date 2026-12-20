@@ -8,7 +8,7 @@ import { DEFAULT_SENDERS, keepMessage, senderLabel, shouldUpload, type InboxRule
 import { SERVICES, emptyBooks, formatTaka, mergeRemote, normalizeBook, parseTaka, setBalance, type Books, type Service } from "./ledger";
 
 const DESK = "https://pay.uniqbd.com/api";
-const APP = "AU-Getway/2.37";
+const APP = "AU-Getway/2.38";
 
 // The app signs in with a bearer token, never a cookie. Android keeps cookies in the app's own jar,
 // and an old website cookie in it made pay.uniqbd.com refuse the sign-in. So no cookie is sent or kept.

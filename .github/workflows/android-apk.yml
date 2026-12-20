@@ -56,11 +56,54 @@ jobs:
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --no-install
 
+      # The app is signed with AU-Getway's own key, not Android's public debug key. Play Protect and phone
+      # makers' scanners block a debug-signed app that reads SMS. The key lives only in the repository secrets
+      # (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS). Without them the build stops:
+      # a debug-signed APK could not update a phone that has the own-key app.
+      - name: Use the AU-Getway signing key
+        working-directory: apps/mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing. Add the signing key secrets first."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/au-getway-release.jks"
+          cat >> app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  auGetway {
+                      storeFile file(System.getenv("AU_KEYSTORE_PATH"))
+                      storePassword System.getenv("AU_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("AU_KEY_ALIAS")
+                      keyPassword System.getenv("AU_KEYSTORE_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.auGetway
+                  }
+              }
+          }
+          GRADLE
+
       - name: Build the release APK
         working-directory: apps/mobile/android
         env:
           NODE_ENV: production
+          AU_KEYSTORE_PATH: ${{ runner.temp }}/au-getway-release.jks
+          AU_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AU_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain
+
+      - name: Check the APK is signed with the AU-Getway key
+        run: |
+          rm -f "$RUNNER_TEMP/au-getway-release.jks"
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs apps/mobile/android/app/build/outputs/apk/release/app-release.apk | tee signer.txt
+          grep -q "CN=AU-Getway" signer.txt || { echo "::error::The APK is not signed with the AU-Getway key."; exit 1; }
 
       - name: Publish the APK on a GitHub Release
         run: |
@@ -68,7 +111,7 @@ jobs:
           APK="AU-Getway-v${VERSION}.apk"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$APK"
           sha256sum "$APK" | tee "$APK.sha256"
-          NOTES="Android app for the AU-Getway pay desk (version ${VERSION}). Install it on the merchant phone and sign in with the desk email and password. It is signed with a debug key, so it is for your own phone and not for the Play Store."
+          NOTES="Android app for the AU-Getway pay desk (version ${VERSION}). Install it on the merchant phone and sign in with the desk email and password. It is signed with the AU-Getway key. Coming from 2.37 or older (debug key)? Uninstall the old app once first."
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$APK.sha256" --clobber
           else

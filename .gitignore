@@ -20,3 +20,7 @@ apps/mobile/modules/**/build
 # Database dumps. The leading slash is only the repo root; backups/ also covers a folder of that name anywhere.
 /backups/
 backups/
+
+# Android signing keys never go in the repo
+*.jks
+*.keystore
