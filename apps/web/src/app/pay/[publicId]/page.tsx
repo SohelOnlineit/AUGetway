@@ -113,8 +113,35 @@ const BRAND_LOGOS: { key: string; src: string; alt: string }[] = [
 ];
 
 /** Short videos that show a customer how to pay with a method, found by a word in the method's name. */
-const PAY_TUTORIALS: { key: string; en: string; bn: string; url: string }[] = [
-  { key: "bkash", en: "bKash", bn: "বিকাশ", url: "https://www.youtube.com/shorts/-2hXV4V_kVw" },
+type PayTutorial = {
+  key: string;
+  en: string;
+  bn: string;
+  url: string;
+  /** Written steps behind the "i" button: a title, then [English, Bangla] per step. {site} is the shop's website. */
+  stepsTitle: { en: string; bn: string };
+  steps: [string, string][];
+};
+
+const PAY_TUTORIALS: PayTutorial[] = [
+  {
+    key: "bkash",
+    en: "bKash",
+    bn: "বিকাশ",
+    url: "https://www.youtube.com/shorts/-2hXV4V_kVw",
+    stepsTitle: { en: "How to pay with the bKash app", bn: "bKash অ্যাপের মাধ্যমে পেমেন্ট করার নিয়ম" },
+    steps: [
+      ["First, log in to your bKash app.", "প্রথমে আপনার bKash অ্যাপে লগইন করুন।"],
+      ["On the home screen, tap Payment.", "হোম স্ক্রিন থেকে Payment অপশনে ক্লিক করুন।"],
+      ["Enter the merchant number.", "মার্চেন্ট নম্বরটি লিখুন।"],
+      ["Enter the payment amount.", "পেমেন্টের পরিমাণ লিখুন।"],
+      ["You can leave Reference empty. Nothing needs to be written there.", "Reference ঘরটি খালি রাখতে পারেন। কিছু লেখার প্রয়োজন নেই।"],
+      ["Check that all the details are correct.", "সব তথ্য সঠিক আছে কিনা যাচাই করুন।"],
+      ["Complete the payment with your bKash PIN.", "আপনার bKash PIN দিয়ে পেমেন্ট সম্পন্ন করুন।"],
+      ["When the payment succeeds, note the Transaction ID (TrxID).", "পেমেন্ট সফল হলে Transaction ID (TrxID) সংগ্রহ করুন।"],
+      ["Come back to {site} and submit the correct TrxID.", "{site} ফিরে এসে সঠিক TrxID জমা দিন।"],
+    ],
+  },
 ];
 
 function payTutorial(label: string) {
@@ -188,6 +215,7 @@ export default function PayPage() {
   const [picking, setPicking] = useState(true);
   const [copied, setCopied] = useState("");
   const [rulesOn, setRulesOn] = useState(false);
+  const [stepsOn, setStepsOn] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -214,6 +242,7 @@ export default function PayPage() {
 
   useEffect(() => {
     setRulesOn(false);
+    setStepsOn(false);
   }, [card?.method?.id]);
 
   useEffect(() => {
@@ -462,12 +491,18 @@ export default function PayPage() {
         .ck-amount-one > strong { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 42px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--fg); }
         .ck-amount-one > strong span { color: var(--brand); font-size: 20px; font-weight: 650; letter-spacing: 0; }
         /* "How to pay" video link, on phone and desktop. */
-        .ck-howto { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
-        .ck-howto:hover { border-color: #ff4d4d; }
-        .ck-howto:active { border-color: #ff4d4d; background: rgba(255, 0, 0, 0.06); }
+        .ck-howto-wrap { display: flex; flex-direction: column; gap: 8px; }
+        .ck-howto { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+        .ck-howto:has(.ck-howto-link:hover) { border-color: #ff4d4d; }
+        .ck-howto:has(.ck-howto-link:active) { border-color: #ff4d4d; background: rgba(255, 0, 0, 0.06); }
+        .ck-howto-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
         .ck-howto-yt { flex: none; width: 30px; height: 21px; }
-        .ck-howto > span { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+        .ck-howto-link > span { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
         .ck-howto-go { flex: none; color: var(--muted); }
+        .ck-howto-steps { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); font-size: 14px; font-weight: 500; line-height: 1.55; }
+        .ck-howto-steps > b { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 700; }
+        .ck-howto-steps ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+        .ck-howto-steps li::marker { color: var(--ck-mint); font-weight: 700; }
         @media (max-width: 860px) {
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
@@ -599,11 +634,28 @@ export default function PayPage() {
                 <CopyButton done={copied === "amt"} onClick={() => flashCopy("amt", amount)} />
               </div>
               {tutorial ? (
-                <a className="ck-howto" href={tutorial.url} target="_blank" rel="noopener noreferrer">
-                  <YouTubeMark />
-                  <span>{text(lang, `How to pay with ${tutorial.en}? Watch the video`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন? ভিডিও দেখুন`)}</span>
-                  <svg className="ck-howto-go" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 4h6v6m0-6L10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
-                </a>
+                <div className="ck-howto-wrap">
+                  <div className="ck-howto">
+                    <button type="button" className={stepsOn ? "ck-info on" : "ck-info"} aria-expanded={stepsOn} aria-label={text(lang, tutorial.stepsTitle.en, tutorial.stepsTitle.bn)} onClick={() => setStepsOn((open) => !open)}>
+                      i
+                    </button>
+                    <a className="ck-howto-link" href={tutorial.url} target="_blank" rel="noopener noreferrer">
+                      <YouTubeMark />
+                      <span>{text(lang, `How to pay with ${tutorial.en}? Watch the video`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন? ভিডিও দেখুন`)}</span>
+                      <svg className="ck-howto-go" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 4h6v6m0-6L10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+                    </a>
+                  </div>
+                  {stepsOn ? (
+                    <div className="ck-howto-steps">
+                      <b>{text(lang, tutorial.stepsTitle.en, tutorial.stepsTitle.bn)}</b>
+                      <ol>
+                        {tutorial.steps.map(([en, bn]) => (
+                          <li key={en}>{text(lang, en, bn).replace("{site}", shop ? text(lang, `the ${shop.name} website`, `${shop.name} ওয়েবসাইটে`) : text(lang, "this page", "এই পেজে"))}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
               <label className="ck-field">
                 <span>{text(lang, "Enter Transaction ID *", "ট্রানজেকশন আইডি লিখুন *")}</span>
