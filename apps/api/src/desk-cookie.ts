@@ -7,7 +7,12 @@ export function tokenFingerprint(token: string) {
 }
 
 export const DESK_COOKIE = "uniqpay_desk";
-export const DESK_TOKEN_SECONDS = 8 * 60 * 60;
+/**
+ * A website sign-in lasts 10 years (owner's request, 2026-12-20). It still ends on Sign out, a password change,
+ * or a JWT_SECRET change. Browsers keep a cookie at most about 400 days, but every desk page load renews it
+ * (see /auth/me), so it lasts as long as the desk is opened at least once in that time.
+ */
+export const DESK_TOKEN_SECONDS = 3650 * 24 * 60 * 60;
 
 export function readCookie(header: string | undefined, name: string): string {
   const parts = (header ?? "").split(";");

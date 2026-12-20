@@ -39,7 +39,7 @@ function jwtSecret() {
     JwtModule.register({
       global: true,
       secret: jwtSecret(),
-      // Desk cookies last 8 hours. The phone token is 10 years. PayService.session sets the real lifetime.
+      // Desk and phone sign-ins both last 10 years. PayService.session sets the real lifetime.
       signOptions: { expiresIn: "8h", algorithm: "HS256" },
       verifyOptions: { algorithms: ["HS256"] },
     }),

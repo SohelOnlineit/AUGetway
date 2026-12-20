@@ -6,21 +6,22 @@ import { cookieIsSecure, deskCookieAttributes, deskCookieIgnored, deskSessionLif
 const hour = 60 * 60;
 const year = 365 * 24 * hour;
 
-test("an old desk token is rejected and a short desk token is kept", () => {
-  assert.equal(deskSessionLifetimeOk("desk", 10 * year, 0), false);
+test("a desk token lasts up to 10 years, and a longer one is rejected", () => {
+  assert.equal(deskSessionLifetimeOk("desk", 3650 * 24 * hour, 0), true);
+  assert.equal(deskSessionLifetimeOk("desk", 20 * year, 0), false);
   assert.equal(deskSessionLifetimeOk("desk", 8 * hour, 0), true);
   assert.equal(deskSessionLifetimeOk("desk", 0, 0), false);
 });
 
-test("a ten-year phone token stays on the phone routes and an old desk token dies", () => {
+test("a ten-year phone token stays on the phone routes and a too-long desk token dies", () => {
   const phone = tokenDevice({ device: "handset", exp: 10 * year, iat: 0 });
   assert.equal(phone, "handset");
   assert.equal(handsetMayCall(phone, "/api/desk/settings"), false);
   assert.equal(handsetMayCall(phone, "/api/handset/notice"), true);
   const unmarked = tokenDevice({ exp: 10 * year, iat: 0 });
   assert.equal(handsetMayCall(unmarked, "/api/desk/checkouts"), false);
-  const oldDesk = tokenDevice({ device: "desk", exp: 10 * year, iat: 0 });
-  assert.equal(deskSessionLifetimeOk(oldDesk, 10 * year, 0), false);
+  const oldDesk = tokenDevice({ device: "desk", exp: 20 * year, iat: 0 });
+  assert.equal(deskSessionLifetimeOk(oldDesk, 20 * year, 0), false);
 });
 
 test("a phone token cannot open the desk API", () => {

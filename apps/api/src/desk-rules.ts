@@ -1,4 +1,5 @@
-const DESK_MAX_LIFE_SECONDS = 12 * 60 * 60;
+// A desk sign-in lasts 10 years (owner's request, 2026-12-20). One day of slack for rounding.
+const DESK_MAX_LIFE_SECONDS = 3651 * 24 * 60 * 60;
 
 const SETUP_PATHS = ["/api/auth/me", "/auth/me", "/api/auth/logout", "/auth/logout", "/api/auth/2fa/setup", "/auth/2fa/setup", "/api/auth/2fa/enable", "/auth/2fa/enable"];
 
@@ -17,7 +18,7 @@ function hostName(value: string | undefined): string {
   return raw.split(":")[0] ?? "";
 }
 
-/** A desk cookie lasts at most 12 hours. A phone token is not a desk session. */
+/** A desk token lasts at most 10 years. A phone token is not a desk session. */
 export function deskSessionLifetimeOk(device: "desk" | "handset", exp?: number, iat?: number): boolean {
   if (device !== "desk") return true;
   const life = (exp ?? 0) - (iat ?? 0);
