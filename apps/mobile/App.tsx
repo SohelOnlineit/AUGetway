@@ -3,7 +3,7 @@ import { AppState, Dimensions, Keyboard, Linking, PermissionsAndroid, Platform, 
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
-import { askBattery, batteryIgnored, batteryLevel, clearSynced, listRecentSms, rememberSynced, setSmsSync, smsReady, startKeepAlive, stopKeepAlive, syncedKeys, type PaymentSms } from "uniqpay-sms";
+import { askBattery, batteryIgnored, batteryLevel, clearSynced, stableDeviceId, listRecentSms, rememberSynced, setSmsSync, smsReady, startKeepAlive, stopKeepAlive, syncedKeys, type PaymentSms } from "uniqpay-sms";
 import { DEFAULT_SENDERS, keepMessage, senderLabel, shouldUpload, type InboxRules, type Sender } from "./inbox-rules";
 import { SERVICES, emptyBooks, formatTaka, mergeRemote, normalizeBook, parseTaka, setBalance, type Books, type Service } from "./ledger";
 
@@ -425,7 +425,9 @@ function App() {
     Promise.all([readStore("uniqpay_token"), readStore("uniqpay_uid"), readStore("uniqpay_name")]).then(
       ([savedToken, savedUid, savedName]) => {
         if (savedName) setName(savedName);
-        const nextUid = savedUid || deviceUid();
+        // A new install uses Android's ID for this app, so a reinstall keeps the phone's line on the desk
+        // (and its "Send SMS from this phone" mark). A random ID only where Android gives none.
+        const nextUid = savedUid || stableDeviceId() || deviceUid();
         setUid(nextUid);
         if (!savedUid) void writeStore("uniqpay_uid", nextUid);
         if (savedToken && epoch.current === 0) setToken(savedToken);

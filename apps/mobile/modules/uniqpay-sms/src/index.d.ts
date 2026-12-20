@@ -16,6 +16,9 @@ export function askBattery(): void;
 
 export function batteryLevel(): number | null;
 
+/** A device ID that survives an uninstall, or null. */
+export function stableDeviceId(): string | null;
+
 export function startKeepAlive(base: string, token: string, uid: string, label: string): void;
 
 export function stopKeepAlive(): void;

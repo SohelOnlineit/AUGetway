@@ -34,6 +34,20 @@ function batteryLevel() {
   return value;
 }
 
+/** A device ID that survives an uninstall: "aid_" and Android's ID for this app. null when there is none. */
+function stableDeviceId() {
+  if (!native || typeof native.androidId !== "function") return null;
+  let id = "";
+  try {
+    id = String(native.androidId() || "").trim().toLowerCase();
+  } catch {
+    return null;
+  }
+  // The emulator bug value 9774d56d682e549c is shared by many phones, so it is not used.
+  if (!/^[0-9a-f]{8,64}$/.test(id) || id === "9774d56d682e549c" || /^0+$/.test(id)) return null;
+  return `aid_${id}`;
+}
+
 function startKeepAlive(base, token, uid, label) {
   if (!native) return;
   native.startKeepAlive(String(base), String(token), String(uid), String(label || "AU-Getway phone"));
@@ -71,6 +85,7 @@ module.exports = {
   batteryIgnored,
   askBattery,
   batteryLevel,
+  stableDeviceId,
   startKeepAlive,
   stopKeepAlive,
   setSmsSync,

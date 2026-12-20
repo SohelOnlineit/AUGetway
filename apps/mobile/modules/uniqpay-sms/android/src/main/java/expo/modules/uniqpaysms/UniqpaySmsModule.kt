@@ -38,6 +38,16 @@ class UniqpaySmsModule : Module() {
       batteryPercent(context) ?: -1
     }
 
+    // Android's ID for this app on this phone. It stays the same when the app is uninstalled and installed
+    // again with the same signing key, so the phone keeps its line on the desk. Needs no permission.
+    Function("androidId") {
+      try {
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+      } catch (error: Exception) {
+        ""
+      }
+    }
+
     Function("askBattery") {
       val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
       intent.data = Uri.parse("package:${context.packageName}")
