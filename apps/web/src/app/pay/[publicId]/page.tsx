@@ -112,6 +112,25 @@ const BRAND_LOGOS: { key: string; src: string; alt: string }[] = [
   { key: "upai", src: "/gateways/upay.png?v=3", alt: "Upay" },
 ];
 
+/** Short videos that show a customer how to pay with a method, found by a word in the method's name. */
+const PAY_TUTORIALS: { key: string; en: string; bn: string; url: string }[] = [
+  { key: "bkash", en: "bKash", bn: "বিকাশ", url: "https://www.youtube.com/shorts/-2hXV4V_kVw" },
+];
+
+function payTutorial(label: string) {
+  const name = label.toLowerCase();
+  return PAY_TUTORIALS.find((item) => name.includes(item.key)) ?? null;
+}
+
+function YouTubeMark() {
+  return (
+    <svg className="ck-howto-yt" viewBox="0 0 28 20" aria-hidden="true">
+      <rect width="28" height="20" rx="5.5" fill="#FF0000" />
+      <path d="M11.2 5.8v8.4l7.2-4.2z" fill="#fff" />
+    </svg>
+  );
+}
+
 function MethodMark({ label }: { label: string }) {
   const name = label.toLowerCase();
   const brand = BRAND_LOGOS.find((item) => name.includes(item.key));
@@ -318,6 +337,7 @@ export default function PayPage() {
   const methods = (card?.methods ?? []).filter((method) => !showMethodTabs || filter === "all" || methodKind(method.label) === filter);
   const showPicker = !card || card.status === "open" || (card.status === "waiting" && picking);
   const onVerify = Boolean(card && !showPicker && card.method && (card.status === "waiting" || card.status === "pending"));
+  const tutorial = card?.method ? payTutorial(card.method.label) : null;
   const amount = card ? moneyText(card.payable) : "0.00";
   const currency = card?.currency || card?.site?.currency || "BDT";
   const symbol = card?.site?.currencySymbol || "";
@@ -441,7 +461,14 @@ export default function PayPage() {
         .ck-amount-one > span { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 1.3; text-transform: uppercase; }
         .ck-amount-one > strong { display: flex; align-items: baseline; justify-content: center; gap: 8px; font-size: 42px; font-weight: 750; letter-spacing: -0.04em; line-height: 1; color: var(--fg); }
         .ck-amount-one > strong span { color: var(--brand); font-size: 20px; font-weight: 650; letter-spacing: 0; }
+        /* "How to pay" video link: phone checkout only. */
+        .ck-howto { display: none; }
+        .ck-howto-yt { flex: none; width: 30px; height: 21px; }
+        .ck-howto > span { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.35; }
+        .ck-howto-go { flex: none; color: var(--muted); }
         @media (max-width: 860px) {
+          .ck-howto { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--fg); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+          .ck-howto:active { border-color: #ff4d4d; background: rgba(255, 0, 0, 0.06); }
           .ck-mhead { grid-template-areas: "back brand step mode" "trx trx trx trx" "title title title title"; }
           .ck-mhead:not(:has(h2)) { grid-template-areas: "back brand step mode" "trx trx trx trx"; }
           /* Phone, step 2: the "send exactly" box already shows the amount. */
@@ -571,6 +598,13 @@ export default function PayPage() {
                 </div>
                 <CopyButton done={copied === "amt"} onClick={() => flashCopy("amt", amount)} />
               </div>
+              {tutorial ? (
+                <a className="ck-howto" href={tutorial.url} target="_blank" rel="noopener noreferrer">
+                  <YouTubeMark />
+                  <span>{text(lang, `How to pay with ${tutorial.en}? Watch the video`, `${tutorial.bn} দিয়ে কিভাবে পেমেন্ট করবেন? ভিডিও দেখুন`)}</span>
+                  <svg className="ck-howto-go" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 4h6v6m0-6L10 14M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+                </a>
+              ) : null}
               <label className="ck-field">
                 <span>{text(lang, "Enter Transaction ID *", "ট্রানজেকশন আইডি লিখুন *")}</span>
                 <input ref={refInput} className="ck-ref" name="providerRef" required minLength={8} maxLength={180} autoComplete="off" placeholder="8N70O2M4RB" />
