@@ -1855,18 +1855,6 @@ button.dev-sim { border: 0; cursor: default; }
   line-height: 1;
 }
 .ck-info.on { background: var(--ck-mint); color: #04221f; }
-.ck-rules {
-  margin: 0;
-  padding: 12px 14px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  color: var(--fg);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.55;
-  white-space: pre-wrap;
-}
 .ck-copy small { display: block; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; line-height: 1.3; text-transform: uppercase; }
 .ck-copy b { display: block; margin-top: 4px; font-size: 18px; font-weight: 600; line-height: 1.3; }
 .ck-copy-btn {

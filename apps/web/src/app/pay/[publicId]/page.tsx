@@ -217,7 +217,6 @@ export default function PayPage() {
   const [picked, setPicked] = useState("");
   const [picking, setPicking] = useState(true);
   const [copied, setCopied] = useState("");
-  const [rulesOn, setRulesOn] = useState(false);
   const [stepsOn, setStepsOn] = useState(false);
   const [videoOn, setVideoOn] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
@@ -245,7 +244,6 @@ export default function PayPage() {
   }, [card?.site?.checkoutLang]);
 
   useEffect(() => {
-    setRulesOn(false);
     setStepsOn(false);
     setVideoOn(false);
   }, [card?.method?.id]);
@@ -639,16 +637,12 @@ export default function PayPage() {
               {card.method.accountNumber ? (
                 <div className="ck-number">
                   <div className="ck-copy">
-                    <button type="button" className={rulesOn ? "ck-info on" : "ck-info"} aria-expanded={rulesOn} aria-label={text(lang, "Payment rules", "পেমেন্টের নিয়ম")} onClick={() => setRulesOn((open) => !open)}>
-                      i
-                    </button>
                     <div>
                       <small>{card.method.internalLabel?.trim() || text(lang, "Send to this number", "নিচের নাম্বারে বিকাশের পেমেন্ট অপশন থেকে পেমেন্ট করুন।")}</small>
                       <b>{card.method.accountNumber}</b>
                     </div>
                     <CopyButton done={copied === "num"} onClick={() => flashCopy("num", card.method?.accountNumber ?? "")} />
                   </div>
-                  {rulesOn ? <p className="ck-rules">{card.method.instructions?.trim() || text(lang, "No payment rules have been added for this gateway.", "এই গেটওয়ের জন্য এখনো কোনো পেমেন্ট নিয়ম যোগ করা হয়নি।")}</p> : null}
                 </div>
               ) : null}
               <div className="ck-copy ck-copy-amt">
